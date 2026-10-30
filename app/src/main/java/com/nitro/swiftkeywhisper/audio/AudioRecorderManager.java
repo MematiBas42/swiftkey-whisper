@@ -20,6 +20,7 @@ import com.nitro.swiftkeywhisper.network.WhisperClient;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -417,7 +418,6 @@ public class AudioRecorderManager {
 
         final int[] retryAttempts = new int[]{0};
         final int MAX_SEGMENT_RETRIES = 3;
-        final int RETRY_DELAY_MS = 1100;
 
         WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
             @Override
@@ -455,21 +455,46 @@ public class AudioRecorderManager {
             @Override
             public void onError(String errorMessage) {
                 Log.e(TAG, "Segment transcription error: " + errorMessage);
-                if (errorMessage != null && errorMessage.contains("Rate limit") && retryAttempts[0] < MAX_SEGMENT_RETRIES) {
+                if (isRetryableError(errorMessage) && retryAttempts[0] < MAX_SEGMENT_RETRIES) {
                     retryAttempts[0]++;
-                    Log.w(TAG, "Segment transcription hit rate limit, retry attempt " + retryAttempts[0] + "/" + MAX_SEGMENT_RETRIES + " in " + RETRY_DELAY_MS + "ms [session " + sessionId + "]");
+                    int delayMs = getRetryDelayMs(retryAttempts[0]);
+                    Log.w(TAG, "Segment transcription hit transient error (" + errorMessage + "), retry attempt " + retryAttempts[0] + "/" + MAX_SEGMENT_RETRIES + " in " + delayMs + "ms [session " + sessionId + "]");
                     mainHandler.postDelayed(() -> {
                         if (sessionId == sessionEpoch.get()) {
                             WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, this);
                         } else {
                             onSegmentFinished(sessionId);
                         }
-                    }, RETRY_DELAY_MS);
+                    }, delayMs);
                 } else {
                     onSegmentFinished(sessionId);
                 }
             }
         });
+    }
+
+    static boolean isRetryableError(String error) {
+        if (error == null || error.trim().isEmpty()) {
+            return false;
+        }
+        String lower = error.toLowerCase(Locale.ROOT);
+        return lower.contains("rate limit")
+                || lower.contains("timeout")
+                || lower.contains("timed out")
+                || lower.contains("failed to connect")
+                || lower.contains("network error")
+                || lower.contains("connection reset")
+                || lower.contains("unexpected end of stream")
+                || lower.contains("unknownhostexception")
+                || lower.contains("unknown host")
+                || lower.contains("500")
+                || lower.contains("502")
+                || lower.contains("503")
+                || lower.contains("504");
+    }
+
+    static int getRetryDelayMs(int attempt) {
+        return Math.min(attempt * 400, 1200);
     }
 
     void onSegmentFinished(int sessionId) {
@@ -686,6 +711,8 @@ public class AudioRecorderManager {
         if (remainingPcm.length > 9600) {
             inFlightSegments.incrementAndGet();
             byte[] wavBytes = WavWriter.pcmToWav(remainingPcm, SAMPLE_RATE, 1, 16);
+            final int[] retryAttempts = new int[]{0};
+            final int MAX_TAIL_RETRIES = 3;
             WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
                 @Override
                 public void onSuccess(String text) {
@@ -710,7 +737,20 @@ public class AudioRecorderManager {
                 @Override
                 public void onError(String errorMessage) {
                     Log.e(TAG, "Tail segment transcription error: " + errorMessage);
-                    onSegmentFinished(sessionId);
+                    if (isRetryableError(errorMessage) && retryAttempts[0] < MAX_TAIL_RETRIES) {
+                        retryAttempts[0]++;
+                        int delayMs = getRetryDelayMs(retryAttempts[0]);
+                        Log.w(TAG, "Tail segment transcription hit transient error (" + errorMessage + "), retry attempt " + retryAttempts[0] + "/" + MAX_TAIL_RETRIES + " in " + delayMs + "ms [session " + sessionId + "]");
+                        mainHandler.postDelayed(() -> {
+                            if (sessionId == sessionEpoch.get()) {
+                                WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, this);
+                            } else {
+                                onSegmentFinished(sessionId);
+                            }
+                        }, delayMs);
+                    } else {
+                        onSegmentFinished(sessionId);
+                    }
                 }
             });
         }
@@ -720,10 +760,10 @@ public class AudioRecorderManager {
             Log.i(TAG, "stopListening: " + inFlightSegments.get() + " segment(s) in-flight, awaiting drain before delivering final results");
             mainHandler.postDelayed(() -> {
                 if (sessionId == sessionEpoch.get() && isAwaitingDrain) {
-                    Log.w(TAG, "Drain watchdog timeout reached (5000ms), forcing final closure [session " + sessionId + "]");
+                    Log.w(TAG, "Drain watchdog timeout reached (8000ms), forcing final closure [session " + sessionId + "]");
                     deliverFinalResults(sessionId, "");
                 }
-            }, 5000);
+            }, 8000);
         } else {
             deliverFinalResults(sessionId, "");
         }
