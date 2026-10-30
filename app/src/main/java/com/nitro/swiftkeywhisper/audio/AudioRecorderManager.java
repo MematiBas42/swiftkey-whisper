@@ -43,6 +43,8 @@ public class AudioRecorderManager {
     private final AtomicBoolean isSpeechActive = new AtomicBoolean(false);
     private final AtomicInteger sessionEpoch = new AtomicInteger(0);
     private final AtomicInteger utteranceEpoch = new AtomicInteger(0);
+    private final AtomicInteger inFlightSegments = new AtomicInteger(0);
+    private volatile boolean isAwaitingDrain = false;
 
     private final Object pcmLock = new Object();
     private ByteArrayOutputStream currentSentencePcm;
@@ -170,6 +172,26 @@ public class AudioRecorderManager {
         }
     }
 
+    int getInFlightSegmentsCount() {
+        return inFlightSegments.get();
+    }
+
+    boolean isAwaitingDrain() {
+        return isAwaitingDrain;
+    }
+
+    void setAwaitingDrain(boolean awaiting) {
+        this.isAwaitingDrain = awaiting;
+    }
+
+    int incrementInFlightSegments() {
+        return inFlightSegments.incrementAndGet();
+    }
+
+    int getSessionId() {
+        return sessionEpoch.get();
+    }
+
     public synchronized void startRecording(RecognitionListener listener, ConfigManager config, String dynamicLang) {
         startRecording(this.appContext, listener, config, dynamicLang);
     }
@@ -186,6 +208,8 @@ public class AudioRecorderManager {
 
         final int sessionId = sessionEpoch.incrementAndGet();
         utteranceEpoch.incrementAndGet();
+        inFlightSegments.set(0);
+        isAwaitingDrain = false;
         this.currentListener = listener;
         this.currentConfig = config;
         this.currentLanguage = dynamicLang;
@@ -368,11 +392,13 @@ public class AudioRecorderManager {
             return;
         }
 
-        segmentExecutor.execute(() -> processSentenceSegment(sessionId, utteranceId, pcmData));
+        inFlightSegments.incrementAndGet();
+        segmentExecutor.execute(() -> processSentenceSegment(sessionId, pcmData));
     }
 
-    private void processSentenceSegment(int sessionId, int utteranceId, byte[] pcmData) {
-        if (sessionId != sessionEpoch.get() || utteranceId != utteranceEpoch.get() || !isRecording) {
+    private void processSentenceSegment(int sessionId, byte[] pcmData) {
+        if (sessionId != sessionEpoch.get()) {
+            onSegmentFinished(sessionId);
             return;
         }
 
@@ -387,7 +413,7 @@ public class AudioRecorderManager {
         }
 
         byte[] wavBytes = WavWriter.pcmToWav(cleanPcm, SAMPLE_RATE, 1, 16);
-        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, trimmed " + (pcmData.length - cleanPcm.length) + " silence bytes) [session " + sessionId + ", utterance " + utteranceId + "]");
+        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, trimmed " + (pcmData.length - cleanPcm.length) + " silence bytes) [session " + sessionId + "]");
 
         final int[] retryAttempts = new int[]{0};
         final int MAX_SEGMENT_RETRIES = 3;
@@ -396,29 +422,33 @@ public class AudioRecorderManager {
         WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
             @Override
             public void onSuccess(String text) {
-                if (sessionId != sessionEpoch.get() || utteranceId != utteranceEpoch.get()) {
-                    Log.d(TAG, "Segment transcription dropped because session/utterance changed [session " + sessionId + ", utterance " + utteranceId + "]");
-                    return;
-                }
-                if (text == null || text.trim().isEmpty()) {
-                    Log.d(TAG, "Whisper returned empty segment text");
-                    return;
-                }
+                try {
+                    if (sessionId != sessionEpoch.get()) {
+                        Log.d(TAG, "Segment transcription dropped because session changed [session " + sessionId + "]");
+                        return;
+                    }
+                    if (text == null || text.trim().isEmpty()) {
+                        Log.d(TAG, "Whisper returned empty segment text");
+                        return;
+                    }
 
-                Log.i(TAG, "Segment transcription committed: " + text);
+                    Log.i(TAG, "Segment transcription committed: " + text);
 
-                if (currentConfig != null) {
-                    currentConfig.appendContextText(text);
-                }
+                    if (currentConfig != null) {
+                        currentConfig.appendContextText(text);
+                    }
 
-                final RecognitionListener listener = currentListener;
-                if (listener != null) {
-                    mainHandler.post(() -> {
-                        if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && currentListener == listener) {
-                            Bundle bundle = createResultsBundle(text, true);
-                            listener.onPartialResults(bundle);
-                        }
-                    });
+                    final RecognitionListener listener = currentListener;
+                    if (listener != null) {
+                        mainHandler.post(() -> {
+                            if (sessionId == sessionEpoch.get() && currentListener == listener) {
+                                Bundle bundle = createResultsBundle(text, true);
+                                listener.onPartialResults(bundle);
+                            }
+                        });
+                    }
+                } finally {
+                    onSegmentFinished(sessionId);
                 }
             }
 
@@ -427,15 +457,36 @@ public class AudioRecorderManager {
                 Log.e(TAG, "Segment transcription error: " + errorMessage);
                 if (errorMessage != null && errorMessage.contains("Rate limit") && retryAttempts[0] < MAX_SEGMENT_RETRIES) {
                     retryAttempts[0]++;
-                    Log.w(TAG, "Segment transcription hit rate limit, retry attempt " + retryAttempts[0] + "/" + MAX_SEGMENT_RETRIES + " in " + RETRY_DELAY_MS + "ms [session " + sessionId + ", utterance " + utteranceId + "]");
+                    Log.w(TAG, "Segment transcription hit rate limit, retry attempt " + retryAttempts[0] + "/" + MAX_SEGMENT_RETRIES + " in " + RETRY_DELAY_MS + "ms [session " + sessionId + "]");
                     mainHandler.postDelayed(() -> {
-                        if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get()) {
+                        if (sessionId == sessionEpoch.get()) {
                             WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, this);
+                        } else {
+                            onSegmentFinished(sessionId);
                         }
                     }, RETRY_DELAY_MS);
+                } else {
+                    onSegmentFinished(sessionId);
                 }
             }
         });
+    }
+
+    void onSegmentFinished(int sessionId) {
+        if (sessionId != sessionEpoch.get()) {
+            return;
+        }
+        int remaining = inFlightSegments.decrementAndGet();
+        if (remaining < 0) {
+            inFlightSegments.set(0);
+            remaining = 0;
+        }
+        Log.d(TAG, "Segment finished. Remaining in-flight: " + remaining + " [session " + sessionId + ", awaitingDrain=" + isAwaitingDrain + "]");
+        if (remaining == 0 && isAwaitingDrain) {
+            isAwaitingDrain = false;
+            Log.i(TAG, "All in-flight segments drained, delivering final empty results to close session " + sessionId);
+            deliverFinalResults(sessionId, "");
+        }
     }
 
     public void handleAcousticBoundary(int sessionId) {
@@ -633,32 +684,61 @@ public class AudioRecorderManager {
 
         // Final closure: if audio was pending, transcribe it before closing
         if (remainingPcm.length > 9600) {
+            inFlightSegments.incrementAndGet();
             byte[] wavBytes = WavWriter.pcmToWav(remainingPcm, SAMPLE_RATE, 1, 16);
             WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
                 @Override
                 public void onSuccess(String text) {
-                    deliverFinalResults(sessionId, utteranceId, text);
+                    try {
+                        if (sessionId == sessionEpoch.get() && currentListener != null && text != null && !text.trim().isEmpty()) {
+                            if (currentConfig != null) {
+                                currentConfig.appendContextText(text);
+                            }
+                            final RecognitionListener listener = currentListener;
+                            mainHandler.post(() -> {
+                                if (sessionId == sessionEpoch.get() && currentListener == listener) {
+                                    Bundle bundle = createResultsBundle(text, true);
+                                    listener.onPartialResults(bundle);
+                                }
+                            });
+                        }
+                    } finally {
+                        onSegmentFinished(sessionId);
+                    }
                 }
 
                 @Override
                 public void onError(String errorMessage) {
-                    deliverFinalResults(sessionId, utteranceId, "");
+                    Log.e(TAG, "Tail segment transcription error: " + errorMessage);
+                    onSegmentFinished(sessionId);
                 }
             });
+        }
+
+        if (inFlightSegments.get() > 0) {
+            isAwaitingDrain = true;
+            Log.i(TAG, "stopListening: " + inFlightSegments.get() + " segment(s) in-flight, awaiting drain before delivering final results");
+            mainHandler.postDelayed(() -> {
+                if (sessionId == sessionEpoch.get() && isAwaitingDrain) {
+                    Log.w(TAG, "Drain watchdog timeout reached (5000ms), forcing final closure [session " + sessionId + "]");
+                    deliverFinalResults(sessionId, "");
+                }
+            }, 5000);
         } else {
-            deliverFinalResults(sessionId, utteranceId, "");
+            deliverFinalResults(sessionId, "");
         }
     }
 
-    private void deliverFinalResults(int sessionId, int utteranceId, String text) {
-        if (sessionId != sessionEpoch.get() || utteranceId != utteranceEpoch.get()) {
-            Log.d(TAG, "deliverFinalResults dropped for stale session/utterance " + sessionId + "/" + utteranceId);
+    void deliverFinalResults(int sessionId, String text) {
+        if (sessionId != sessionEpoch.get()) {
+            Log.d(TAG, "deliverFinalResults dropped for stale session " + sessionId);
             return;
         }
+        isAwaitingDrain = false;
         final RecognitionListener listener = currentListener;
         if (listener != null) {
             mainHandler.post(() -> {
-                if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && currentListener == listener) {
+                if (sessionId == sessionEpoch.get() && currentListener == listener) {
                     Bundle finalBundle = createResultsBundle(text != null ? text : "", true);
                     // onResults unconditionally terminates SwiftKey session (o0)
                     listener.onResults(finalBundle);
@@ -668,13 +748,15 @@ public class AudioRecorderManager {
     }
 
     public synchronized void stopSessionOnEditorCleared() {
-        if (!isRecording) {
+        if (!isRecording && !isAwaitingDrain) {
             return;
         }
         final int sessionId = sessionEpoch.get();
         final int utteranceId = utteranceEpoch.incrementAndGet();
         isRecording = false;
         isSpeechActive.set(false);
+        isAwaitingDrain = false;
+        inFlightSegments.set(0);
         Log.i(TAG, "stopSessionOnEditorCleared: host app sent message, stopping voice session [session " + sessionId + "]");
 
         if (appContext != null) {
@@ -709,7 +791,7 @@ public class AudioRecorderManager {
             currentConfig.clearContext();
         }
 
-        deliverFinalResults(sessionId, utteranceId, "");
+        deliverFinalResults(sessionId, "");
     }
 
     public synchronized void cancel() {
@@ -718,6 +800,8 @@ public class AudioRecorderManager {
         utteranceEpoch.incrementAndGet();
         isRecording = false;
         isSpeechActive.set(false);
+        isAwaitingDrain = false;
+        inFlightSegments.set(0);
 
         if (wasRecording && appContext != null) {
             EarconPlayer.getInstance(appContext).playSuccess();
