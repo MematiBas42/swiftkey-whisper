@@ -19,6 +19,7 @@ import com.nitro.swiftkeywhisper.config.ConfigManager;
 import com.nitro.swiftkeywhisper.network.WhisperClient;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +51,9 @@ public class AudioRecorderManager {
     // Max time the session stays open after stop while segments are still in flight. Sized to hold
     // one stalled attempt (WhisperClient.READ_TIMEOUT_MS) + first backoff + a cold-connection retry.
     static final long DRAIN_WATCHDOG_MS = 8000L;
+
+    private static final int DIAG_WAV_KEEP = 5;
+    private volatile DiagnosticWavStore diagStore;
 
     // Segment requests run in parallel; this releases their text in the order it was spoken.
     private final SegmentSequencer sequencer = new SegmentSequencer(this::emitSegmentText);
@@ -212,6 +216,10 @@ public class AudioRecorderManager {
         this.appContext = context;
         if (context != null) {
             EarconPlayer.getInstance(context);
+            if (diagStore == null && context.getCacheDir() != null) {
+                // Last 5 WAVs sent to Whisper, for truncation/duplication forensics (see skill: log forensics).
+                diagStore = new DiagnosticWavStore(new File(context.getCacheDir(), "swiftkey_whisper_diag"), DIAG_WAV_KEEP);
+            }
         }
 
         final int sessionId = sessionEpoch.incrementAndGet();
@@ -429,18 +437,10 @@ public class AudioRecorderManager {
             return;
         }
 
-        // Trim the trailing silence timeout that accumulated while waiting for speech to end
-        int silenceTimeoutMs = currentConfig != null ? currentConfig.getSilenceTimeoutMs() : ConfigManager.DEFAULT_SILENCE_TIMEOUT_MS;
-        int silenceBytes = silenceTimeoutMs * (SAMPLE_RATE * 2 / 1000); // 32 bytes per ms (16kHz 16-bit mono)
-        byte[] cleanPcm = pcmData;
-        if (pcmData.length > silenceBytes + 9600) {
-            int trimmedLength = pcmData.length - silenceBytes;
-            cleanPcm = new byte[trimmedLength];
-            System.arraycopy(pcmData, 0, cleanPcm, 0, trimmedLength);
-        }
+        byte[] cleanPcm = prepareSegmentPcm(pcmData);
 
         byte[] wavBytes = WavWriter.pcmToWav(cleanPcm, SAMPLE_RATE, 1, 16);
-        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, trimmed " + (pcmData.length - cleanPcm.length) + " silence bytes) [session " + sessionId + "]");
+        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, " + (wavBytes.length - 44) / 32 + " ms audio incl. trailing silence) [session " + sessionId + ", seq " + seq + "]");
 
         final int[] retryAttempts = new int[]{0};
         final int MAX_SEGMENT_RETRIES = 3;
@@ -483,6 +483,28 @@ public class AudioRecorderManager {
                 }
             }
         });
+        // After the request is on the wire so it never delays transcription.
+        saveDiagnosticWav(sessionId, seq, wavBytes);
+    }
+
+    /**
+     * Segment audio exactly as captured. The ~silence_timeout_ms of silence that ended the segment
+     * is deliberately kept: the VAD treats soft speech (prob < 0.58-0.68) as silence, so trimming it
+     * could cut real trailing words, and a short natural silence tail is harmless to Whisper.
+     */
+    static byte[] prepareSegmentPcm(byte[] pcm) {
+        return pcm;
+    }
+
+    private void saveDiagnosticWav(int sessionId, int seq, byte[] wavBytes) {
+        final DiagnosticWavStore store = diagStore;
+        if (store == null) {
+            return;
+        }
+        File f = store.save(String.format(Locale.ROOT, "seg_%013d_s%d_q%d.wav", System.currentTimeMillis(), sessionId, seq), wavBytes);
+        if (f != null) {
+            Log.d(TAG, "Diagnostic WAV saved: " + f.getName());
+        }
     }
 
     static boolean isFatalReadResult(int read) {
@@ -762,6 +784,7 @@ public class AudioRecorderManager {
                     }
                 }
             });
+            segmentExecutor.execute(() -> saveDiagnosticWav(sessionId, tailSeq, wavBytes));
         }
 
         if (inFlightSegments.get() > 0) {
