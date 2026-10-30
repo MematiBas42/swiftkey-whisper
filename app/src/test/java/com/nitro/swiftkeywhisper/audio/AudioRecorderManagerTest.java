@@ -130,14 +130,16 @@ public class AudioRecorderManagerTest {
     }
 
     @Test
-    public void testSegmentPcmIsUploadedWithoutTrimmingTrailingSilence() {
-        // Sondaki sessizlik (silence_timeout_ms) silinmez: yumuşak sesli son kelimeler kesilmesin,
-        // Whisper'a ~1 sn doğal sessizlik tamponu gitsin.
-        byte[] pcm = new byte[200_000];
-        for (int i = 0; i < pcm.length; i++) pcm[i] = (byte) (i % 100);
-        byte[] out = AudioRecorderManager.prepareSegmentPcm(pcm);
-        assertEquals(pcm.length, out.length);
-        assertArrayEquals(pcm, out);
+    public void testPrepareSegmentPcmDelegatesToEnergyTrim() {
+        // Saf gürültü (konuşma yok) değiştirilmeden döner; ayrıntılar SegmentTrimmerTest'te.
+        java.util.Random r = new java.util.Random(1);
+        byte[] pcm = new byte[64_000];
+        for (int i = 0; i < pcm.length; i += 2) {
+            short s = (short) (r.nextInt(201) - 100);
+            pcm[i] = (byte) (s & 0xFF);
+            pcm[i + 1] = (byte) ((s >> 8) & 0xFF);
+        }
+        assertArrayEquals(pcm, AudioRecorderManager.prepareSegmentPcm(pcm));
     }
 
     @Test

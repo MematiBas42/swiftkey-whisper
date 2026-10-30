@@ -440,7 +440,7 @@ public class AudioRecorderManager {
         byte[] cleanPcm = prepareSegmentPcm(pcmData);
 
         byte[] wavBytes = WavWriter.pcmToWav(cleanPcm, SAMPLE_RATE, 1, 16);
-        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, " + (wavBytes.length - 44) / 32 + " ms audio incl. trailing silence) [session " + sessionId + ", seq " + seq + "]");
+        Log.i(TAG, "Submitting sentence segment to Whisper (" + wavBytes.length + " bytes WAV, " + (wavBytes.length - 44) / 32 + " ms audio, silence trimmed " + (pcmData.length - cleanPcm.length) / 32 + " ms) [session " + sessionId + ", seq " + seq + "]");
 
         final int[] retryAttempts = new int[]{0};
         final int MAX_SEGMENT_RETRIES = 3;
@@ -488,12 +488,12 @@ public class AudioRecorderManager {
     }
 
     /**
-     * Segment audio exactly as captured. The ~silence_timeout_ms of silence that ended the segment
-     * is deliberately kept: the VAD treats soft speech (prob < 0.58-0.68) as silence, so trimming it
-     * could cut real trailing words, and a short natural silence tail is harmless to Whisper.
+     * Tightens a segment by measured energy: ~100 ms lead, ~500 ms tail around the voiced audio.
+     * Not a fixed-length cut: soft last words (which the VAD may class as silence) stay, while the
+     * long silent tail that makes Whisper invent a leading filler word ("bu") is removed.
      */
     static byte[] prepareSegmentPcm(byte[] pcm) {
-        return pcm;
+        return SegmentTrimmer.trim(pcm, SAMPLE_RATE);
     }
 
     private void saveDiagnosticWav(int sessionId, int seq, byte[] wavBytes) {
@@ -749,7 +749,7 @@ public class AudioRecorderManager {
         if (remainingPcm.length > 9600) {
             inFlightSegments.incrementAndGet();
             final int tailSeq = sequencer.reserve();
-            byte[] wavBytes = WavWriter.pcmToWav(remainingPcm, SAMPLE_RATE, 1, 16);
+            byte[] wavBytes = WavWriter.pcmToWav(prepareSegmentPcm(remainingPcm), SAMPLE_RATE, 1, 16);
             final int[] retryAttempts = new int[]{0};
             final int MAX_TAIL_RETRIES = 3;
             WhisperClient.transcribeSegment(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
