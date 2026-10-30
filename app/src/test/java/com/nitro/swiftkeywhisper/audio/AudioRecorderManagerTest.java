@@ -116,4 +116,26 @@ public class AudioRecorderManagerTest {
         assertEquals(1200, AudioRecorderManager.getRetryDelayMs(3));
         assertEquals(1200, AudioRecorderManager.getRetryDelayMs(4)); // Capped at 1200ms
     }
+
+    @Test
+    public void testDrainWatchdogBudgetCoversOneStalledAttemptPlusRetry() {
+        // Sahadaki en kötü başarılı istek (soğuk bağlantı) ~2.3 sn. Bir takılan deneme
+        // (okuma zaman aşımı) + ilk retry gecikmesi + soğuk başarılı retry watchdog'a sığmalı.
+        long worstSuccessfulRetryMs = 2500L;
+        long budget = com.nitro.swiftkeywhisper.network.WhisperClient.READ_TIMEOUT_MS
+                + AudioRecorderManager.getRetryDelayMs(1)
+                + worstSuccessfulRetryMs;
+        assertTrue("watchdog bir takılma + retry'ı kapsamalı", AudioRecorderManager.DRAIN_WATCHDOG_MS >= budget);
+        assertEquals(8000L, AudioRecorderManager.DRAIN_WATCHDOG_MS);
+    }
+
+    @Test
+    public void testIsFatalReadResult() {
+        assertTrue(AudioRecorderManager.isFatalReadResult(-1));  // ERROR
+        assertTrue(AudioRecorderManager.isFatalReadResult(-2));  // ERROR_BAD_VALUE
+        assertTrue(AudioRecorderManager.isFatalReadResult(-3));  // ERROR_INVALID_OPERATION
+        assertTrue(AudioRecorderManager.isFatalReadResult(-6));  // ERROR_DEAD_OBJECT
+        assertFalse(AudioRecorderManager.isFatalReadResult(0));
+        assertFalse(AudioRecorderManager.isFatalReadResult(640));
+    }
 }

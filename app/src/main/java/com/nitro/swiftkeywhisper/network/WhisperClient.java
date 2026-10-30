@@ -39,11 +39,20 @@ public class WhisperClient {
         void onError(String errorMessage);
     }
 
+    // Field data (device logcat, n=11 segment calls, 98-190 KB WAV): warm request 0.34-0.59 s
+    // (median ~0.45 s), cold connection (idle > pool keep-alive) up to ~2.3 s end to end.
+    // A call still silent after ~4 s is stuck, so fail fast and let the retry run inside the
+    // 8 s drain watchdog: 4000 (stalled attempt) + 400 (backoff) + ~2500 (cold retry) < 8000.
+    // These are per-operation inactivity limits, not whole-call limits.
+    public static final int CONNECT_TIMEOUT_MS = 3000;
+    public static final int WRITE_TIMEOUT_MS = 4000;
+    public static final int READ_TIMEOUT_MS = 4000;
+
     private static final OkHttpClient httpClient = new OkHttpClient.Builder()
             .connectionPool(new ConnectionPool(5, 5, TimeUnit.MINUTES))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .writeTimeout(WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build();
 
