@@ -41,9 +41,9 @@ public class WhisperClient {
 
     private static final OkHttpClient httpClient = new OkHttpClient.Builder()
             .connectionPool(new ConnectionPool(5, 5, TimeUnit.MINUTES))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build();
 

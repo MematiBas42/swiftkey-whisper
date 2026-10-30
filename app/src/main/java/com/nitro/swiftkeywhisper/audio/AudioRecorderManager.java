@@ -760,10 +760,10 @@ public class AudioRecorderManager {
             Log.i(TAG, "stopListening: " + inFlightSegments.get() + " segment(s) in-flight, awaiting drain before delivering final results");
             mainHandler.postDelayed(() -> {
                 if (sessionId == sessionEpoch.get() && isAwaitingDrain) {
-                    Log.w(TAG, "Drain watchdog timeout reached (8000ms), forcing final closure [session " + sessionId + "]");
+                    Log.w(TAG, "Drain watchdog timeout reached (5000ms), forcing final closure [session " + sessionId + "]");
                     deliverFinalResults(sessionId, "");
                 }
-            }, 8000);
+            }, 5000);
         } else {
             deliverFinalResults(sessionId, "");
         }
