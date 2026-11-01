@@ -151,4 +151,55 @@ public class AudioRecorderManagerTest {
         assertFalse(AudioRecorderManager.isFatalReadResult(0));
         assertFalse(AudioRecorderManager.isFatalReadResult(640));
     }
+
+    @Test
+    public void testSpeechOnsetGatedWhenInFlightSegmentsExist() {
+        int sessionId = manager.getSessionId();
+        manager.setRecordingForTest(true);
+        manager.incrementInFlightSegments();
+        assertEquals(1, manager.getInFlightSegmentsCount());
+
+        manager.handleSpeechOnsetForTest(sessionId);
+
+        // Recording & speech active locally, but SwiftKey onset is gated
+        assertTrue(manager.isSpeaking());
+        assertTrue(manager.hasPendingSpeechOnset());
+        assertFalse(manager.isSwiftKeySpeaking());
+    }
+
+    @Test
+    public void testSpeechOnsetReleasedWhenInFlightDrains() {
+        int sessionId = manager.getSessionId();
+        manager.setRecordingForTest(true);
+        manager.incrementInFlightSegments();
+        manager.handleSpeechOnsetForTest(sessionId);
+
+        assertTrue(manager.hasPendingSpeechOnset());
+        assertFalse(manager.isSwiftKeySpeaking());
+
+        // Segment completes -> in-flight drains to 0 -> queued onset is released to SwiftKey
+        manager.onSegmentFinished(sessionId);
+
+        assertEquals(0, manager.getInFlightSegmentsCount());
+        assertFalse(manager.hasPendingSpeechOnset());
+        assertTrue(manager.isSwiftKeySpeaking());
+    }
+
+    @Test
+    public void testSpeechOffsetClearsPendingOnsetWithoutSendingEndOfSpeech() {
+        int sessionId = manager.getSessionId();
+        manager.setRecordingForTest(true);
+        manager.incrementInFlightSegments();
+        manager.handleSpeechOnsetForTest(sessionId);
+
+        assertTrue(manager.hasPendingSpeechOnset());
+        assertFalse(manager.isSwiftKeySpeaking());
+
+        // User stopped speaking before in-flight completed
+        manager.handleSpeechOffsetForTest(sessionId);
+
+        assertFalse(manager.isSpeaking());
+        assertFalse(manager.hasPendingSpeechOnset());
+        assertFalse(manager.isSwiftKeySpeaking());
+    }
 }

@@ -43,6 +43,8 @@ public class AudioRecorderManager {
     private AudioRecord audioRecord;
     private volatile boolean isRecording = false;
     private final AtomicBoolean isSpeechActive = new AtomicBoolean(false);
+    private final AtomicBoolean isSwiftKeySpeaking = new AtomicBoolean(false);
+    private final AtomicBoolean hasPendingSpeechOnset = new AtomicBoolean(false);
     private final AtomicInteger sessionEpoch = new AtomicInteger(0);
     private final AtomicInteger utteranceEpoch = new AtomicInteger(0);
     private final AtomicInteger inFlightSegments = new AtomicInteger(0);
@@ -204,6 +206,26 @@ public class AudioRecorderManager {
         return sessionEpoch.get();
     }
 
+    boolean hasPendingSpeechOnset() {
+        return hasPendingSpeechOnset.get();
+    }
+
+    boolean isSwiftKeySpeaking() {
+        return isSwiftKeySpeaking.get();
+    }
+
+    void handleSpeechOnsetForTest(int sessionId) {
+        handleSpeechOnset(sessionId);
+    }
+
+    void handleSpeechOffsetForTest(int sessionId) {
+        handleSpeechOffset(sessionId);
+    }
+
+    void setRecordingForTest(boolean recording) {
+        this.isRecording = recording;
+    }
+
     public synchronized void startRecording(RecognitionListener listener, ConfigManager config, String dynamicLang) {
         startRecording(this.appContext, listener, config, dynamicLang);
     }
@@ -225,6 +247,9 @@ public class AudioRecorderManager {
         final int sessionId = sessionEpoch.incrementAndGet();
         utteranceEpoch.incrementAndGet();
         inFlightSegments.set(0);
+        isSpeechActive.set(false);
+        isSwiftKeySpeaking.set(false);
+        hasPendingSpeechOnset.set(false);
         sequencer.reset();
         isAwaitingDrain = false;
         this.currentListener = listener;
@@ -334,15 +359,13 @@ public class AudioRecorderManager {
         cancelAutoStop();
         final int utteranceId = utteranceEpoch.incrementAndGet();
         isSpeechActive.set(true);
-        Log.i(TAG, "Speech onset: activating SwiftKey speaking state & Lottie animation [session " + sessionId + ", utterance " + utteranceId + "]");
 
-        final RecognitionListener listener = currentListener;
-        if (listener != null) {
-            mainHandler.post(() -> {
-                if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && isRecording && currentListener == listener) {
-                    listener.onBeginningOfSpeech();
-                }
-            });
+        if (inFlightSegments.get() > 0) {
+            hasPendingSpeechOnset.set(true);
+            Log.i(TAG, "Speech onset queued: waiting for in-flight segments (" + inFlightSegments.get() + ") to drain before notifying SwiftKey [session " + sessionId + ", utterance " + utteranceId + "]");
+        } else {
+            hasPendingSpeechOnset.set(false);
+            dispatchBeginningOfSpeech(sessionId, utteranceId);
         }
 
         synchronized (pcmLock) {
@@ -366,6 +389,20 @@ public class AudioRecorderManager {
         }
     }
 
+    private void dispatchBeginningOfSpeech(int sessionId, int utteranceId) {
+        isSwiftKeySpeaking.set(true);
+        Log.i(TAG, "Speech onset: activating SwiftKey speaking state & Lottie animation [session " + sessionId + ", utterance " + utteranceId + "]");
+
+        final RecognitionListener listener = currentListener;
+        if (listener != null) {
+            mainHandler.post(() -> {
+                if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && isRecording && currentListener == listener) {
+                    listener.onBeginningOfSpeech();
+                }
+            });
+        }
+    }
+
     private void handleSpeechOffset(int sessionId) {
         if (sessionId != sessionEpoch.get() || !isRecording) {
             return;
@@ -376,13 +413,17 @@ public class AudioRecorderManager {
         final int utteranceId = utteranceEpoch.get();
         Log.i(TAG, "Speech offset: pausing speaking state & finalizing sentence segment [session " + sessionId + ", utterance " + utteranceId + "]");
 
-        final RecognitionListener listener = currentListener;
-        if (listener != null) {
-            mainHandler.post(() -> {
-                if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && isRecording && currentListener == listener) {
-                    listener.onEndOfSpeech();
-                }
-            });
+        hasPendingSpeechOnset.set(false);
+
+        if (isSwiftKeySpeaking.compareAndSet(true, false)) {
+            final RecognitionListener listener = currentListener;
+            if (listener != null) {
+                mainHandler.post(() -> {
+                    if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && isRecording && currentListener == listener) {
+                        listener.onEndOfSpeech();
+                    }
+                });
+            }
         }
 
         stopPartialScheduler();
@@ -545,10 +586,15 @@ public class AudioRecorderManager {
             remaining = 0;
         }
         Log.d(TAG, "Segment finished. Remaining in-flight: " + remaining + " [session " + sessionId + ", awaitingDrain=" + isAwaitingDrain + "]");
-        if (remaining == 0 && isAwaitingDrain) {
-            isAwaitingDrain = false;
-            Log.i(TAG, "All in-flight segments drained, delivering final empty results to close session " + sessionId);
-            deliverFinalResults(sessionId, "");
+        if (remaining == 0) {
+            if (isAwaitingDrain) {
+                isAwaitingDrain = false;
+                Log.i(TAG, "All in-flight segments drained, delivering final empty results to close session " + sessionId);
+                deliverFinalResults(sessionId, "");
+            } else if (isSpeechActive.get() && hasPendingSpeechOnset.compareAndSet(true, false)) {
+                Log.i(TAG, "In-flight segments drained and speech currently active: dispatching queued speech onset [session " + sessionId + "]");
+                dispatchBeginningOfSpeech(sessionId, utteranceEpoch.get());
+            }
         }
     }
 
@@ -705,7 +751,19 @@ public class AudioRecorderManager {
         final int utteranceId = utteranceEpoch.get();
         isRecording = false;
         isSpeechActive.set(false);
+        hasPendingSpeechOnset.set(false);
         Log.i(TAG, "stopListening requested: finalizing session " + sessionId + ", utterance " + utteranceId);
+
+        if (isSwiftKeySpeaking.compareAndSet(true, false)) {
+            final RecognitionListener listener = currentListener;
+            if (listener != null) {
+                mainHandler.post(() -> {
+                    if (sessionId == sessionEpoch.get() && currentListener == listener) {
+                        listener.onEndOfSpeech();
+                    }
+                });
+            }
+        }
 
         if (appContext != null) {
             EarconPlayer.getInstance(appContext).playSuccess();
@@ -829,6 +887,8 @@ public class AudioRecorderManager {
         final int utteranceId = utteranceEpoch.incrementAndGet();
         isRecording = false;
         isSpeechActive.set(false);
+        isSwiftKeySpeaking.set(false);
+        hasPendingSpeechOnset.set(false);
         isAwaitingDrain = false;
         inFlightSegments.set(0);
         sequencer.reset();
@@ -875,6 +935,8 @@ public class AudioRecorderManager {
         utteranceEpoch.incrementAndGet();
         isRecording = false;
         isSpeechActive.set(false);
+        isSwiftKeySpeaking.set(false);
+        hasPendingSpeechOnset.set(false);
         isAwaitingDrain = false;
         inFlightSegments.set(0);
         sequencer.reset();
