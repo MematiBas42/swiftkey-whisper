@@ -28,6 +28,15 @@ public class SettingProfilesTest {
     }
 
     @Test
+    public void promptWarningRecommendsLeavingItEmptyUnlessEssential() {
+        String w = SettingProfiles.PROMPT_WARNING.toLowerCase();
+        assertTrue(w.contains("empty"));
+        assertTrue(w.contains("unless essential"));
+        assertTrue("düzeltmeleri tekrar etme riski anlatılmalı", w.contains("repeat"));
+        assertTrue(w.contains("wrong"));
+    }
+
+    @Test
     public void streamingWarningMentionsInefficiencyAndRateLimits() {
         String w = SettingProfiles.STREAMING_WARNING.toLowerCase();
         assertTrue(w.contains("not efficient"));

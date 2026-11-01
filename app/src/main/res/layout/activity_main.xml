@@ -370,47 +370,10 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Technical vocabulary and hallucination prevention prompt:"
+                        android:text="Optional context / vocabulary hint:"
                         android:textColor="@color/cyber_text_secondary"
                         android:textSize="12sp"
                         android:layout_marginBottom="10dp" />
-
-                    <!-- PROMPT PRESET CHIPS -->
-                    <HorizontalScrollView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:scrollbars="none"
-                        android:layout_marginBottom="10dp">
-
-                        <com.google.android.material.chip.ChipGroup
-                            android:id="@+id/chipGroupPrompts"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            app:singleSelection="true">
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPromptTech"
-                                style="@style/Widget.SwiftKeyWhisper.Chip"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Technical / Dev (EN)"
-                                android:checked="true" />
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPromptDaily"
-                                style="@style/Widget.SwiftKeyWhisper.Chip"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Conversational English" />
-
-                            <com.google.android.material.chip.Chip
-                                android:id="@+id/chipPromptBilingual"
-                                style="@style/Widget.SwiftKeyWhisper.Chip"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Bilingual (TR/EN)" />
-                        </com.google.android.material.chip.ChipGroup>
-                    </HorizontalScrollView>
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/tilPrompt"
@@ -422,7 +385,7 @@
                             android:id="@+id/etPrompt"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="System Prompt"
+                            android:hint="Prompt (optional, recommended empty)"
                             android:inputType="textMultiLine|textCapSentences"
                             android:lines="3"
                             android:maxLines="7"
@@ -433,6 +396,15 @@
                             android:overScrollMode="always"
                             android:textColor="@color/cyber_text_primary" />
                     </com.google.android.material.textfield.TextInputLayout>
+
+                    <TextView
+                        android:id="@+id/tvPromptWarning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Warning: leave this empty unless essential. When corrections or instructions are written here, the Whisper language model tends to repeat them and transcribe wrongly. Recommended: empty."
+                        android:textColor="@color/cyber_amber"
+                        android:textSize="11sp"
+                        android:layout_marginTop="8dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

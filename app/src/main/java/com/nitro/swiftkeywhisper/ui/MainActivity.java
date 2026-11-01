@@ -29,8 +29,6 @@ import androidx.core.view.WindowInsetsCompat;
 
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.slider.Slider;
 import com.google.android.material.switchmaterial.SwitchMaterial;
@@ -48,16 +46,6 @@ import java.util.List;
 
 public class MainActivity extends AppCompatActivity {
     private static final int PERMISSION_REQ_CODE = 1001;
-
-    // Standard Prompts
-    private static final String PROMPT_TECH =
-            "High accuracy technical transcription. Technical terms like deploy, commit, PR, pull request, merge, bug, build, pipeline, endpoint, refactor, backend, frontend, database, API, test should be written accurately with proper casing.";
-
-    private static final String PROMPT_DAILY =
-            "Conversational speech transcription with accurate punctuation, proper capitalization, and natural spoken language flow.";
-
-    private static final String PROMPT_BILINGUAL =
-            "Turkish and English mixed speech transcription. Maintain code-switching accuracy, technical terminology, and proper capitalization in both Turkish and English seamlessly.";
 
     // Module status check via modern LibXposed XposedService
     public static boolean isModuleActive() {
@@ -86,10 +74,6 @@ public class MainActivity extends AppCompatActivity {
     private TextInputEditText etLanguage;
 
     // Context & Vocabulary
-    private ChipGroup chipGroupPrompts;
-    private Chip chipPromptTech;
-    private Chip chipPromptDaily;
-    private Chip chipPromptBilingual;
     private TextInputEditText etPrompt;
 
     // Live Test & Visualizer
@@ -156,10 +140,6 @@ public class MainActivity extends AppCompatActivity {
         swAutoLanguage = findViewById(R.id.swAutoLanguage);
         etLanguage = findViewById(R.id.etLanguage);
 
-        chipGroupPrompts = findViewById(R.id.chipGroupPrompts);
-        chipPromptTech = findViewById(R.id.chipPromptTech);
-        chipPromptDaily = findViewById(R.id.chipPromptDaily);
-        chipPromptBilingual = findViewById(R.id.chipPromptBilingual);
         etPrompt = findViewById(R.id.etPrompt);
 
         btnMicTest = findViewById(R.id.btnMicTest);
@@ -244,11 +224,6 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
-
-        // Prompt Preset Chips
-        chipPromptTech.setOnClickListener(v -> etPrompt.setText(PROMPT_TECH));
-        chipPromptDaily.setOnClickListener(v -> etPrompt.setText(PROMPT_DAILY));
-        chipPromptBilingual.setOnClickListener(v -> etPrompt.setText(PROMPT_BILINGUAL));
 
         // Interactive Mic Test Button
         btnMicTest.setOnClickListener(v -> toggleTestRecording());
