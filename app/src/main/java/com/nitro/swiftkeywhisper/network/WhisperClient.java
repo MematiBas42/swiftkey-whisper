@@ -103,7 +103,16 @@ public class WhisperClient {
         transcribeInternal(wavBytes, config, dynamicLang, TAG_PARTIAL, callback);
     }
 
+    /** Groq answers HTTP 400 code "invalid_prompt" when the prompt is too long/invalid. */
+    static boolean isInvalidPromptError(int httpCode, String body) {
+        return httpCode == 400 && body != null && body.contains("invalid_prompt");
+    }
+
     private static void transcribeInternal(byte[] wavBytes, ConfigManager config, String dynamicLang, String requestTag, TranscriptionCallback callback) {
+        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, true);
+    }
+
+    private static void transcribeInternal(byte[] wavBytes, ConfigManager config, String dynamicLang, String requestTag, TranscriptionCallback callback, boolean withPrompt) {
         String apiKey = ConfigManager.sanitizeApiKey(config != null ? config.getApiKey() : null);
         if (apiKey.isEmpty()) {
             callback.onError("API Key is not configured in SwiftKey Whisper app.");
@@ -133,8 +142,8 @@ public class WhisperClient {
         }
 
         // Chained prompt with technical vocabulary and context
-        String prompt = config.getChainedPrompt();
-        if (language != null && !language.toLowerCase().startsWith("tr") && prompt != null && prompt.contains("Türkçe ses kaydıdır")) {
+        String prompt = withPrompt ? config.getChainedPrompt() : null;
+        if (withPrompt && language != null && !language.toLowerCase().startsWith("tr") && prompt != null && prompt.contains("Türkçe ses kaydıdır")) {
             prompt = ConfigManager.getDefaultPromptForLanguage(language);
         }
         if (prompt != null && !prompt.trim().isEmpty()) {
@@ -185,6 +194,12 @@ public class WhisperClient {
                     Log.e(TAG, "API error HTTP " + response.code() + ": " + responseBody);
                     if (call.isCanceled()) {
                         Log.d(TAG, "Call cancelled, ignoring error response for " + requestTag);
+                        return;
+                    }
+                    if (withPrompt && isInvalidPromptError(response.code(), responseBody)) {
+                        // Never lose speech over an optional context prompt: resend the same audio without it.
+                        Log.w(TAG, "Prompt rejected by API, retrying the same audio without prompt (" + requestTag + ")");
+                        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, false);
                         return;
                     }
                     String errorMsg = parseErrorMessage(responseBody, response.code());

@@ -202,17 +202,8 @@ public class ConfigManager {
     }
 
     public synchronized String getChainedPrompt() {
-        if (recentWords.isEmpty()) {
-            return prompt;
-        }
-        StringBuilder sb = new StringBuilder();
-        if (prompt != null && !prompt.trim().isEmpty()) {
-            sb.append(prompt.trim()).append(" ");
-        }
-        for (String w : recentWords) {
-            sb.append(w).append(" ");
-        }
-        return sb.toString().trim();
+        // Groq rejects prompts > 896 chars/bytes (HTTP 400): fit by UTF-8 bytes, newest words win.
+        return PromptBudget.fit(prompt, recentWords, PromptBudget.MAX_PROMPT_BYTES);
     }
 
     public synchronized void clearContext() {
