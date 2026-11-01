@@ -38,6 +38,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.nitro.swiftkeywhisper.R;
 import com.nitro.swiftkeywhisper.audio.WavWriter;
 import com.nitro.swiftkeywhisper.config.ConfigManager;
+import com.nitro.swiftkeywhisper.config.SettingProfiles;
 import com.nitro.swiftkeywhisper.network.WhisperClient;
 
 import java.io.ByteArrayOutputStream;
@@ -187,7 +188,7 @@ public class MainActivity extends AppCompatActivity {
         // Silence Slider
         sliderSilence.addOnChangeListener((slider, value, fromUser) -> {
             int ms = (int) value;
-            String profile = ms <= 600 ? "(Ultra Fast)" : ms <= 900 ? "(Balanced / Recommended)" : "(Long Sentence)";
+            String profile = SettingProfiles.silenceProfile(ms);
             tvSilenceLabel.setText("Silence Threshold: " + ms + " ms " + profile);
         });
 
@@ -197,8 +198,15 @@ public class MainActivity extends AppCompatActivity {
             if (ms == 0) {
                 tvAutoStopLabel.setText("Auto Stop Threshold: Disabled (Never Stop)");
             } else {
-                String profile = ms <= 1000 ? "(Ultra Fast)" : ms <= 2000 ? "(Recommended)" : "(Patient)";
+                String profile = SettingProfiles.autoStopProfile(ms);
                 tvAutoStopLabel.setText("Auto Stop Threshold: " + ms + " ms " + profile);
+            }
+        });
+
+        // Streaming is inefficient and hits API rate limits: warn when turned on
+        swStreaming.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                Toast.makeText(this, SettingProfiles.STREAMING_WARNING, Toast.LENGTH_LONG).show();
             }
         });
 
@@ -326,7 +334,7 @@ public class MainActivity extends AppCompatActivity {
 
         int silenceMs = config.getSilenceTimeoutMs();
         sliderSilence.setValue(Math.max(300, Math.min(3000, silenceMs)));
-        String profile = silenceMs <= 600 ? "(Ultra Fast)" : silenceMs <= 900 ? "(Balanced / Recommended)" : "(Long Sentence)";
+        String profile = SettingProfiles.silenceProfile(silenceMs);
         tvSilenceLabel.setText("Silence Threshold: " + silenceMs + " ms " + profile);
 
         int autoStopMs = config.getAutoStopTimeoutMs();
@@ -334,7 +342,7 @@ public class MainActivity extends AppCompatActivity {
         if (autoStopMs == 0) {
             tvAutoStopLabel.setText("Auto Stop Threshold: Disabled (Never Stop)");
         } else {
-            String stopProfile = autoStopMs <= 1000 ? "(Ultra Fast)" : autoStopMs <= 2000 ? "(Recommended)" : "(Patient)";
+            String stopProfile = SettingProfiles.autoStopProfile(autoStopMs);
             tvAutoStopLabel.setText("Auto Stop Threshold: " + autoStopMs + " ms " + stopProfile);
         }
 

@@ -175,12 +175,12 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 | **Language** | `language` | `en` | Fallback language code (`en`, `tr`, etc.). Supports auto-detection. |
 | **Auto Language** | `auto_language` | `true` | Matches keyboard's active input language dynamically. |
 | **Prompt / Context** | `prompt` | `""` | Initial prompt for Whisper context and vocabulary steering. |
-| **Silence Timeout** | `silence_timeout_ms` | `750 ms` | Duration of silence before finalizing sentence segment via Silero VAD. |
-| **Auto Stop Timeout** | `auto_stop_timeout_ms` | `1500 ms` | Duration of silence before automatically ending session to static mic (0 to disable / continuous). |
-| **Live Streaming** | `streaming_enabled` | `true` | Enables real-time partial word streaming while speaking. |
+| **Silence Timeout** | `silence_timeout_ms` | `1000 ms` | Duration of silence before finalizing sentence segment via Silero VAD. |
+| **Auto Stop Timeout** | `auto_stop_timeout_ms` | `3000 ms` | Duration of silence before automatically ending session to static mic (0 to disable / continuous). |
+| **Live Streaming** | `streaming_enabled` | `false` | Experimental, not efficient: real-time partial word streaming sends a request about every second and can hit API rate limits. Recommended: off. |
 | **Partial Interval** | `partial_interval_ms`| `1000 ms` | Frequency of intermediate streaming requests. |
 | **Sound Effects** | `sound_effects_enabled` | `true` | Plays low-latency start/stop dictation earcons. |
-| **Earcon Volume** | `earcon_volume` | `100%` | Relative volume slider (0-100%) for acoustic cues, respecting ringer mode. |
+| **Earcon Volume** | `earcon_volume` | `50%` | Relative volume slider (0-100%) for acoustic cues, respecting ringer mode. |
 
 > **Cross-Process Storage:** Settings are securely stored in module preferences and synchronized in real-time across process boundaries with microsecond latency using modern LibXposed `RemotePreferences`. All preferences and credentials are automatically purged by Android when the app is uninstalled.
 

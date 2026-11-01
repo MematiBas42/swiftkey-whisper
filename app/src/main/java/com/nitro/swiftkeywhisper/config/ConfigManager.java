@@ -28,13 +28,14 @@ public class ConfigManager {
 
     public static final String DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
     public static final String DEFAULT_MODEL = "whisper-large-v3";
-    public static final int DEFAULT_SILENCE_TIMEOUT_MS = 750; // Native-fast response (0.75s)
-    public static final boolean DEFAULT_STREAMING_ENABLED = true;
+    // Defaults = settings proven stable in the field.
+    public static final int DEFAULT_SILENCE_TIMEOUT_MS = 1000; // 1s of silence closes a sentence segment
+    public static final boolean DEFAULT_STREAMING_ENABLED = false; // live streaming hits API rate limits; opt-in only
     public static final int DEFAULT_PARTIAL_INTERVAL_MS = 1000;
     public static final boolean DEFAULT_AUTO_LANGUAGE = true;
     public static final boolean DEFAULT_SOUND_EFFECTS_ENABLED = true;
-    public static final int DEFAULT_EARCON_VOLUME = 100; // 0-100%
-    public static final int DEFAULT_AUTO_STOP_TIMEOUT_MS = 1500; // 1.5s silence auto-terminates session to static mic
+    public static final int DEFAULT_EARCON_VOLUME = 50; // 0-100%
+    public static final int DEFAULT_AUTO_STOP_TIMEOUT_MS = 3000; // 3s silence auto-terminates session to static mic
     public static final boolean DEFAULT_AUDIO_DUCKING_ENABLED = true;
 
     public static String getDefaultSystemLanguage() {
