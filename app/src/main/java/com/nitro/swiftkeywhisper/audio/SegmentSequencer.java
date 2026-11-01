@@ -21,6 +21,7 @@ final class SegmentSequencer {
     private final Map<Integer, String> done = new TreeMap<>();
     private int nextToReserve = 0;
     private int nextToEmit = 0;
+    private String lastEmittedText = null;
 
     SegmentSequencer(Emitter emitter) {
         this.emitter = emitter;
@@ -63,6 +64,7 @@ final class SegmentSequencer {
     synchronized void reset() {
         done.clear();
         nextToEmit = nextToReserve;
+        lastEmittedText = null;
     }
 
     private void drainReady() {
@@ -74,7 +76,11 @@ final class SegmentSequencer {
 
     private void emitIfText(String text) {
         if (text != null && !text.trim().isEmpty()) {
-            emitter.emit(text);
+            String deduplicated = OverlapDeduplicator.deduplicate(lastEmittedText, text);
+            if (deduplicated != null && !deduplicated.trim().isEmpty()) {
+                lastEmittedText = deduplicated;
+                emitter.emit(deduplicated);
+            }
         }
     }
 }

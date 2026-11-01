@@ -124,4 +124,22 @@ public class SegmentSequencerTest {
             assertEquals("s" + i, emitted.get(i));
         }
     }
+
+    @Test
+    public void overlappingConsecutiveSegmentsAreDeduplicatedOnEmit() {
+        int a = sequencer.reserve();
+        int b = sequencer.reserve();
+        sequencer.complete(a, "Şimdilik bu sistemi kurmaya çalışalım ilk basış");
+        sequencer.complete(b, "İlk basış kamerayı ısıtsın.");
+        assertEquals(List.of("Şimdilik bu sistemi kurmaya çalışalım ilk basış", "Kamerayı ısıtsın."), emitted);
+    }
+
+    @Test
+    public void fullyDuplicatedSecondSegmentIsNotEmitted() {
+        int a = sequencer.reserve();
+        int b = sequencer.reserve();
+        sequencer.complete(a, "plana başla");
+        sequencer.complete(b, "plana başla");
+        assertEquals(List.of("plana başla"), emitted);
+    }
 }
