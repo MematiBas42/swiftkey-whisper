@@ -84,11 +84,11 @@ public class MainHook extends XposedModule {
         if (isInitialized) {
             return;
         }
-        isInitialized = true;
 
         log(Log.INFO, TAG, "Initializing SwiftKeyWhisper modern LibXposed hooks...");
 
-        // 1. Initialize configuration via RemotePreferences
+        // 1. Initialize configuration via RemotePreferences. Each step below is isolated: a failure
+        // (e.g. storage locked during Direct Boot) must never prevent the SpeechRecognizer hook.
         ConfigManager config = ConfigManager.getInstance(context);
         try {
             SharedPreferences remotePrefs = getRemotePreferences(ConfigManager.PREFS_NAME);
@@ -123,7 +123,14 @@ public class MainHook extends XposedModule {
         }
 
         // 3. Hook SpeechRecognizer
-        SpeechRecognizerHook.initHook(this, classLoader, context);
+        try {
+            SpeechRecognizerHook.initHook(this, classLoader, context);
+            isInitialized = true;
+        } catch (Throwable t) {
+            // Surface the failure in the LSPosed module log instead of silently marking the module active.
+            log(Log.ERROR, TAG, "Failed installing SpeechRecognizer hook: " + t.getMessage(), t);
+            return;
+        }
 
         log(Log.INFO, TAG, "All hooks initialized successfully!");
     }
