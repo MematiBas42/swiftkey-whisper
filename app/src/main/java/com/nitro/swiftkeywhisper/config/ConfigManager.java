@@ -138,11 +138,18 @@ public class ConfigManager {
     }
 
     public synchronized void load(Context context) {
-        if (context != null) {
+        if (context == null) {
+            return;
+        }
+        try {
             SharedPreferences prefs = getSharedPreferences(context);
             if (prefs != null) {
                 loadFromPreferences(prefs);
             }
+        } catch (Throwable t) {
+            // Direct Boot: credential-encrypted storage is unavailable until the user unlocks the
+            // device (IllegalStateException). Keep current/default values; callers refresh later.
+            Log.w(TAG, "Local preferences unavailable, keeping current values: " + t.getMessage());
         }
     }
 
