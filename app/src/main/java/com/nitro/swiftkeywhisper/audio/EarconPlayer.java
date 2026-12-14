@@ -73,6 +73,15 @@ public class EarconPlayer {
 
             loadSounds(context);
 
+            if (soundOpenId == 0 && soundSuccessId == 0 && soundFailureId == 0) {
+                // Nothing loaded (e.g. host storage still locked in Direct Boot): reset so the next
+                // getInstance(context) call retries instead of staying silent for the process lifetime.
+                Log.w(TAG, "No earcon loaded; will retry on next getInstance()");
+                soundPool.release();
+                soundPool = null;
+                this.appContext = null;
+            }
+
         } catch (Throwable t) {
             Log.e(TAG, "Error initializing EarconPlayer SoundPool: " + t.getMessage(), t);
         }

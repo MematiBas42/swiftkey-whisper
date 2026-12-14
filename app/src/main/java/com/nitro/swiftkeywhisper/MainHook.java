@@ -2,8 +2,13 @@ package com.nitro.swiftkeywhisper;
 
 import android.app.Application;
 import android.app.Instrumentation;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.UserManager;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -84,12 +89,18 @@ public class MainHook extends XposedModule {
         if (isInitialized) {
             return;
         }
+        // callApplicationOnCreate runs once per process, so there is no later retry: mark first.
+        isInitialized = true;
 
         log(Log.INFO, TAG, "Initializing SwiftKeyWhisper modern LibXposed hooks...");
 
-        // 1. Initialize configuration via RemotePreferences. Each step below is isolated: a failure
-        // (e.g. storage locked during Direct Boot) must never prevent the SpeechRecognizer hook.
-        ConfigManager config = ConfigManager.getInstance(context);
+        // 1. Install hooks FIRST. Nothing below may prevent them (initHook swallows its own errors).
+        SpeechRecognizerHook.initHook(this, classLoader, context);
+
+        // 2. Config comes from RemotePreferences only (served by the framework daemon, works while
+        // the device is still locked). Never read the host's credential-encrypted prefs here:
+        // SwiftKey is Direct Boot aware and getSharedPreferences() throws before first unlock.
+        ConfigManager config = ConfigManager.getInstance(null);
         try {
             SharedPreferences remotePrefs = getRemotePreferences(ConfigManager.PREFS_NAME);
             if (remotePrefs != null) {
@@ -108,30 +119,49 @@ public class MainHook extends XposedModule {
             log(Log.ERROR, TAG, "Error loading RemotePreferences: " + t.getMessage(), t);
         }
 
-        // 2. Pre-warm EarconPlayer SoundPool & Silero VAD DNN (0ms mic start)
-        try {
-            EarconPlayer.getInstance(context);
-            log(Log.INFO, TAG, "Pre-warmed EarconPlayer SoundPool");
-        } catch (Throwable t) {
-            log(Log.WARN, TAG, "Failed pre-warming EarconPlayer: " + t.getMessage());
-        }
-
-        try {
-            new Thread(() -> com.nitro.swiftkeywhisper.audio.VoiceActivityDetector.prewarm(context), "SileroVadPrewarm").start();
-        } catch (Throwable t) {
-            log(Log.WARN, TAG, "Failed starting Silero VAD prewarm thread: " + t.getMessage());
-        }
-
-        // 3. Hook SpeechRecognizer
-        try {
-            SpeechRecognizerHook.initHook(this, classLoader, context);
-            isInitialized = true;
-        } catch (Throwable t) {
-            // Surface the failure in the LSPosed module log instead of silently marking the module active.
-            log(Log.ERROR, TAG, "Failed installing SpeechRecognizer hook: " + t.getMessage(), t);
-            return;
-        }
+        // 3. Host cache (credential-encrypted) is needed for earcons and the VAD model cache:
+        // defer until the user has unlocked the device.
+        runWhenUserUnlocked(context, () -> {
+            try {
+                EarconPlayer.getInstance(context);
+                log(Log.INFO, TAG, "Pre-warmed EarconPlayer SoundPool");
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "Failed pre-warming EarconPlayer: " + t.getMessage());
+            }
+            try {
+                new Thread(() -> com.nitro.swiftkeywhisper.audio.VoiceActivityDetector.prewarm(context), "SileroVadPrewarm").start();
+            } catch (Throwable t) {
+                log(Log.WARN, TAG, "Failed starting Silero VAD prewarm thread: " + t.getMessage());
+            }
+        });
 
         log(Log.INFO, TAG, "All hooks initialized successfully!");
+    }
+
+    private void runWhenUserUnlocked(Context context, Runnable task) {
+        try {
+            UserManager um = context.getSystemService(UserManager.class);
+            if (um == null || um.isUserUnlocked()) {
+                task.run();
+                return;
+            }
+            log(Log.INFO, TAG, "User locked (Direct Boot): deferring earcon/VAD prewarm until unlock");
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent intent) {
+                    try { c.unregisterReceiver(this); } catch (Throwable ignored) {}
+                    task.run();
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_USER_UNLOCKED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                context.registerReceiver(receiver, filter);
+            }
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "runWhenUserUnlocked failed, running immediately: " + t.getMessage());
+            try { task.run(); } catch (Throwable ignored) {}
+        }
     }
 }
