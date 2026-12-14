@@ -170,18 +170,11 @@ public class MainActivity extends AppCompatActivity {
             int ms = (int) value;
             String profile = SettingProfiles.silenceProfile(ms);
             tvSilenceLabel.setText("Silence Threshold: " + ms + " ms " + profile);
+            updateAutoStopLabel();
         });
 
         // Auto Stop Slider
-        sliderAutoStop.addOnChangeListener((slider, value, fromUser) -> {
-            int ms = (int) value;
-            if (ms == 0) {
-                tvAutoStopLabel.setText("Auto Stop Threshold: Disabled (Never Stop)");
-            } else {
-                String profile = SettingProfiles.autoStopProfile(ms);
-                tvAutoStopLabel.setText("Auto Stop Threshold: " + ms + " ms " + profile);
-            }
-        });
+        sliderAutoStop.addOnChangeListener((slider, value, fromUser) -> updateAutoStopLabel());
 
         // Streaming is inefficient and hits API rate limits: warn when turned on
         swStreaming.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -314,12 +307,7 @@ public class MainActivity extends AppCompatActivity {
 
         int autoStopMs = config.getAutoStopTimeoutMs();
         sliderAutoStop.setValue(Math.max(0, Math.min(5000, autoStopMs)));
-        if (autoStopMs == 0) {
-            tvAutoStopLabel.setText("Auto Stop Threshold: Disabled (Never Stop)");
-        } else {
-            String stopProfile = SettingProfiles.autoStopProfile(autoStopMs);
-            tvAutoStopLabel.setText("Auto Stop Threshold: " + autoStopMs + " ms " + stopProfile);
-        }
+        updateAutoStopLabel();
 
         swStreaming.setChecked(config.isStreamingEnabled());
         swAutoLanguage.setChecked(config.isAutoLanguage());
@@ -532,5 +520,17 @@ public class MainActivity extends AppCompatActivity {
                 testAudioRecord = null;
             }
         }
+    }
+
+    /** Auto-stop runs after the VAD already waited `silence` ms, so the real total is the sum. */
+    private void updateAutoStopLabel() {
+        int ms = (int) sliderAutoStop.getValue();
+        if (ms == 0) {
+            tvAutoStopLabel.setText("Auto Stop Threshold: Disabled (Never Stop)");
+            return;
+        }
+        int total = (int) sliderSilence.getValue() + ms;
+        tvAutoStopLabel.setText("Auto Stop Threshold: " + ms + " ms " + SettingProfiles.autoStopProfile(ms)
+                + "\nSession ends ~" + total + " ms after your last word (silence + auto stop)");
     }
 }

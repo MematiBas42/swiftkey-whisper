@@ -89,6 +89,11 @@ public class ConfigManager {
         return instance;
     }
 
+    /** Test hook: drop the cached singleton. */
+    static synchronized void resetInstanceForTesting() {
+        instance = null;
+    }
+
     public static SharedPreferences getSharedPreferences(Context context) {
         if (context == null) {
             return null;
