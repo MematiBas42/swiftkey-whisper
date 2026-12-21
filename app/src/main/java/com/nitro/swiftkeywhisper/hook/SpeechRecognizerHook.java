@@ -354,6 +354,9 @@ public class SpeechRecognizerHook {
                                 module.log(Log.INFO, TAG, "Mic tapped while recording: finishing session, tap consumed");
                                 return true;
                             }
+                            if (view != null && micViewClass.isInstance(view)) {
+                                module.log(Log.INFO, TAG, "Mic tap passed to SwiftKey (not recording)");
+                            }
                             return chain.proceed();
                         });
                 module.log(Log.INFO, TAG, "Hooked View.performClick for LottieVoiceMicrophoneView");

@@ -226,10 +226,23 @@ public class AudioRecorderManager {
      * speech is still transcribed and written) and consume the tap; SwiftKey would turn it into
      * Over(BUTTON) -> destroy() -> cancel(), dropping the tail. Not recording: SwiftKey handles it.
      */
-    public synchronized boolean finishOnUserTap() {
+    public boolean finishOnUserTap() {
+        return finishOnUserTap(android.os.SystemClock.uptimeMillis());
+    }
+
+    /** A repeat tap this soon after a finishing tap is the same gesture (often queued while stop blocked). */
+    static final long USER_TAP_DEBOUNCE_MS = 800L;
+    private long lastUserFinishAtMs = Long.MIN_VALUE / 2;
+
+    synchronized boolean finishOnUserTap(long nowMs) {
         if (!isRecording) {
+            if (nowMs - lastUserFinishAtMs <= USER_TAP_DEBOUNCE_MS) {
+                Log.i(TAG, "Repeat mic tap " + (nowMs - lastUserFinishAtMs) + " ms after finishing: swallowed");
+                return true;
+            }
             return false;
         }
+        lastUserFinishAtMs = nowMs;
         Log.i(TAG, "Mic tapped while recording: finishing session " + sessionEpoch.get() + " like auto-stop");
         stopListening();
         return true;

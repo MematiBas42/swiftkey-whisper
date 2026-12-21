@@ -26,6 +26,16 @@ public class AudioRecorderManagerTest {
     }
 
     @Test
+    public void repeatTapRightAfterFinishingIsSwallowedNotCancel() {
+        // stopListening can block the main thread ~0.4 s; a tap queued meanwhile must not become cancel.
+        manager.setRecordingForTest(true);
+        assertTrue(manager.finishOnUserTap(10_000L));
+        assertTrue("repeat within debounce is consumed", manager.finishOnUserTap(10_000L + 500L));
+        assertFalse("a later deliberate tap still reaches SwiftKey (cancel while transcribing)",
+                manager.finishOnUserTap(10_000L + AudioRecorderManager.USER_TAP_DEBOUNCE_MS + 1));
+    }
+
+    @Test
     public void userTapWhenNotRecordingIsLeftToSwiftKey() {
         int sessionId = manager.getSessionId();
         assertFalse(manager.finishOnUserTap());
