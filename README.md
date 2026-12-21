@@ -32,10 +32,12 @@ Instead of treating voice input as a separate detached keyboard overlay, SwiftKe
 ## 📱 Screenshots
 
 <div align="center">
-  <img src="docs/screenshots/settings_overview.png" width="360" alt="Companion App Overview" />
-  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/screenshots/settings_mic_test.png" width="360" alt="Interactive Audio & Latency Test" />
-  <p><em>SwiftKeyWhisper Material 3 Companion App: Real-time status, model selection, live audio visualizer, and sub-second latency profiling.</em></p>
+  <img src="docs/screenshots/settings_main.jpg" width="260" alt="Model, endpoint and recognition pipeline" />
+  &nbsp;
+  <img src="docs/screenshots/settings_advanced.jpg" width="260" alt="Live preview, clipboard and advanced speech detection" />
+  &nbsp;
+  <img src="docs/screenshots/settings_reset_test.jpg" width="260" alt="Diagnostics, reset and live audio test" />
+  <p><em>Companion app: model and pipeline timing · live preview, clipboard and Advanced speech detection · diagnostics, reset and the live mic test.</em></p>
 </div>
 
 ---
