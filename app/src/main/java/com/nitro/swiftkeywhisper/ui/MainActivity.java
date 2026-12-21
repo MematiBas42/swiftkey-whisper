@@ -69,7 +69,6 @@ public class MainActivity extends AppCompatActivity {
     private SwitchMaterial swSoundEffects;
     private TextView tvEarconVolumeLabel;
     private Slider sliderEarconVolume;
-    private SwitchMaterial swStreaming;
     private SwitchMaterial swNativePreview;
     private SwitchMaterial swCopyToClipboard;
     private SwitchMaterial swAutoLanguage;
@@ -138,7 +137,6 @@ public class MainActivity extends AppCompatActivity {
         swSoundEffects = findViewById(R.id.swSoundEffects);
         tvEarconVolumeLabel = findViewById(R.id.tvEarconVolumeLabel);
         sliderEarconVolume = findViewById(R.id.sliderEarconVolume);
-        swStreaming = findViewById(R.id.swStreaming);
         swNativePreview = findViewById(R.id.swNativePreview);
         swCopyToClipboard = findViewById(R.id.swCopyToClipboard);
         swAutoLanguage = findViewById(R.id.swAutoLanguage);
@@ -179,13 +177,6 @@ public class MainActivity extends AppCompatActivity {
 
         // Auto Stop Slider
         sliderAutoStop.addOnChangeListener((slider, value, fromUser) -> updateAutoStopLabel());
-
-        // Streaming is inefficient and hits API rate limits: warn when turned on
-        swStreaming.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isChecked) {
-                Toast.makeText(this, SettingProfiles.STREAMING_WARNING, Toast.LENGTH_LONG).show();
-            }
-        });
 
         // Earcon Sound Notifications & Volume
         swSoundEffects.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -313,7 +304,6 @@ public class MainActivity extends AppCompatActivity {
         sliderAutoStop.setValue(Math.max(0, Math.min(5000, autoStopMs)));
         updateAutoStopLabel();
 
-        swStreaming.setChecked(config.isStreamingEnabled());
         swNativePreview.setChecked(config.isNativePreviewEnabled());
         swCopyToClipboard.setChecked(config.isCopyToClipboard());
         swAutoLanguage.setChecked(config.isAutoLanguage());
@@ -333,7 +323,6 @@ public class MainActivity extends AppCompatActivity {
         config.setPrompt(etPrompt.getText() != null ? etPrompt.getText().toString().trim() : "");
         config.setSilenceTimeoutMs((int) sliderSilence.getValue());
         config.setAutoStopTimeoutMs((int) sliderAutoStop.getValue());
-        config.setStreamingEnabled(swStreaming.isChecked());
         config.setNativePreviewEnabled(swNativePreview.isChecked());
         config.setCopyToClipboard(swCopyToClipboard.isChecked());
         config.setAutoLanguage(swAutoLanguage.isChecked());

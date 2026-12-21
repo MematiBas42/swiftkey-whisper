@@ -292,24 +292,6 @@
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/swStreaming"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Smart Live Streaming (Experimental)"
-                        android:textColor="@color/cyber_text_primary"
-                        android:checked="false"
-                        app:thumbTint="@color/neon_cyan"
-                        app:trackTint="@color/neon_cyan_glow" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Streams real-time partial segments while speaking. Warning: not efficient. Sends a request about every second while you speak and can hit API rate limits. Recommended: off."
-                        android:textColor="@color/cyber_amber"
-                        android:textSize="11sp"
-                        android:layout_marginBottom="8dp" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/swNativePreview"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -322,7 +304,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Shows words as you speak using the phone's speech service (Android 13+, no extra API calls); Whisper then replaces each sentence with its final text. Used instead of Smart Live Streaming when on."
+                        android:text="Shows words as you speak using the phone's speech service (Android 13+, no extra API calls); Whisper then replaces each sentence with its final text."
                         android:textColor="@color/cyber_text_muted"
                         android:textSize="11sp"
                         android:layout_marginBottom="8dp" />

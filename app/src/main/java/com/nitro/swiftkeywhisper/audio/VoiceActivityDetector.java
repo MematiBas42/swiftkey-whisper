@@ -27,7 +27,6 @@ public class VoiceActivityDetector {
     public interface VadListener {
         void onSpeechStart();
         void onSpeechEnd();
-        void onAcousticBoundary();
     }
 
     private final VadListener listener;
@@ -216,7 +215,8 @@ public class VoiceActivityDetector {
         acousticBoundaryTriggered = false;
     }
 
-    public synchronized void notifyPartialDispatched() {
+    /** New utterance: restart the micro-pause / exit-threshold decay that shapes segmentation. */
+    public synchronized void resetBoundaryClock() {
         framesSinceLastBoundary = 0;
     }
 
@@ -407,9 +407,6 @@ public class VoiceActivityDetector {
                         ", required: " + requiredPause +
                         ", framesSinceLastBoundary: " + framesSinceLastBoundary +
                         ", prob: " + confidence + ")");
-                if (listener != null) {
-                    listener.onAcousticBoundary();
-                }
             }
 
             if (silenceFramesCount > maxSilenceFrames) {

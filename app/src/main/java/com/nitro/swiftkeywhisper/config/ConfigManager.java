@@ -18,8 +18,6 @@ public class ConfigManager {
     public static final String KEY_LANGUAGE = "language";
     public static final String KEY_PROMPT = "prompt";
     public static final String KEY_SILENCE_TIMEOUT_MS = "silence_timeout_ms";
-    public static final String KEY_STREAMING_ENABLED = "streaming_enabled";
-    public static final String KEY_PARTIAL_INTERVAL_MS = "partial_interval_ms";
     public static final String KEY_AUTO_LANGUAGE = "auto_language";
     public static final String KEY_SOUND_EFFECTS_ENABLED = "sound_effects_enabled";
     public static final String KEY_EARCON_VOLUME = "earcon_volume";
@@ -32,8 +30,6 @@ public class ConfigManager {
     public static final String DEFAULT_MODEL = "whisper-large-v3";
     // Defaults = settings proven stable in the field.
     public static final int DEFAULT_SILENCE_TIMEOUT_MS = 1000; // 1s of silence closes a sentence segment
-    public static final boolean DEFAULT_STREAMING_ENABLED = false; // live streaming hits API rate limits; opt-in only
-    public static final int DEFAULT_PARTIAL_INTERVAL_MS = 1000;
     public static final boolean DEFAULT_AUTO_LANGUAGE = true;
     public static final boolean DEFAULT_SOUND_EFFECTS_ENABLED = true;
     public static final int DEFAULT_EARCON_VOLUME = 50; // 0-100%
@@ -71,8 +67,6 @@ public class ConfigManager {
     private String language = getDefaultSystemLanguage();
     private String prompt = DEFAULT_PROMPT;
     private int silenceTimeoutMs = DEFAULT_SILENCE_TIMEOUT_MS;
-    private boolean streamingEnabled = DEFAULT_STREAMING_ENABLED;
-    private int partialIntervalMs = DEFAULT_PARTIAL_INTERVAL_MS;
     private boolean autoLanguage = DEFAULT_AUTO_LANGUAGE;
     private boolean soundEffectsEnabled = DEFAULT_SOUND_EFFECTS_ENABLED;
     private int earconVolume = DEFAULT_EARCON_VOLUME;
@@ -136,8 +130,6 @@ public class ConfigManager {
             this.language = prefs.getString(KEY_LANGUAGE, DEFAULT_LANGUAGE);
             this.prompt = prefs.getString(KEY_PROMPT, DEFAULT_PROMPT);
             this.silenceTimeoutMs = prefs.getInt(KEY_SILENCE_TIMEOUT_MS, DEFAULT_SILENCE_TIMEOUT_MS);
-            this.streamingEnabled = prefs.getBoolean(KEY_STREAMING_ENABLED, DEFAULT_STREAMING_ENABLED);
-            this.partialIntervalMs = prefs.getInt(KEY_PARTIAL_INTERVAL_MS, DEFAULT_PARTIAL_INTERVAL_MS);
             this.autoLanguage = prefs.getBoolean(KEY_AUTO_LANGUAGE, DEFAULT_AUTO_LANGUAGE);
             this.soundEffectsEnabled = prefs.getBoolean(KEY_SOUND_EFFECTS_ENABLED, DEFAULT_SOUND_EFFECTS_ENABLED);
             this.earconVolume = prefs.getInt(KEY_EARCON_VOLUME, DEFAULT_EARCON_VOLUME);
@@ -175,8 +167,6 @@ public class ConfigManager {
                 .putString(KEY_LANGUAGE, language)
                 .putString(KEY_PROMPT, prompt)
                 .putInt(KEY_SILENCE_TIMEOUT_MS, silenceTimeoutMs)
-                .putBoolean(KEY_STREAMING_ENABLED, streamingEnabled)
-                .putInt(KEY_PARTIAL_INTERVAL_MS, partialIntervalMs)
                 .putBoolean(KEY_AUTO_LANGUAGE, autoLanguage)
                 .putBoolean(KEY_SOUND_EFFECTS_ENABLED, soundEffectsEnabled)
                 .putInt(KEY_EARCON_VOLUME, earconVolume)
@@ -252,11 +242,7 @@ public class ConfigManager {
     public int getSilenceTimeoutMs() { return silenceTimeoutMs; }
     public void setSilenceTimeoutMs(int silenceTimeoutMs) { this.silenceTimeoutMs = silenceTimeoutMs; }
 
-    public boolean isStreamingEnabled() { return streamingEnabled; }
-    public void setStreamingEnabled(boolean streamingEnabled) { this.streamingEnabled = streamingEnabled; }
 
-    public int getPartialIntervalMs() { return partialIntervalMs; }
-    public void setPartialIntervalMs(int partialIntervalMs) { this.partialIntervalMs = partialIntervalMs; }
 
     public boolean isAutoLanguage() { return autoLanguage; }
     public void setAutoLanguage(boolean autoLanguage) { this.autoLanguage = autoLanguage; }

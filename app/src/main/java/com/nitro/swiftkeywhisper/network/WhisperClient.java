@@ -26,7 +26,6 @@ import okhttp3.Response;
 
 public class WhisperClient {
     private static final String TAG = "SwiftKeyWhisperClient";
-    public static final String TAG_PARTIAL = "TAG_PARTIAL";
     public static final String TAG_SEGMENT = "TAG_SEGMENT";
 
     public interface ModelsCallback {
@@ -56,19 +55,6 @@ public class WhisperClient {
             .retryOnConnectionFailure(true)
             .build();
 
-    public static void cancelPartialRequests() {
-        for (Call call : httpClient.dispatcher().queuedCalls()) {
-            if (TAG_PARTIAL.equals(call.request().tag())) {
-                call.cancel();
-            }
-        }
-        for (Call call : httpClient.dispatcher().runningCalls()) {
-            if (TAG_PARTIAL.equals(call.request().tag())) {
-                call.cancel();
-            }
-        }
-    }
-
     public static void cancelSegmentRequests() {
         for (Call call : httpClient.dispatcher().queuedCalls()) {
             if (TAG_SEGMENT.equals(call.request().tag())) {
@@ -97,10 +83,6 @@ public class WhisperClient {
 
     public static void transcribeSegment(byte[] wavBytes, ConfigManager config, String dynamicLang, TranscriptionCallback callback) {
         transcribeInternal(wavBytes, config, dynamicLang, TAG_SEGMENT, callback);
-    }
-
-    public static void transcribePartial(byte[] wavBytes, ConfigManager config, String dynamicLang, TranscriptionCallback callback) {
-        transcribeInternal(wavBytes, config, dynamicLang, TAG_PARTIAL, callback);
     }
 
     /** Groq answers HTTP 400 code "invalid_prompt" when the prompt is too long/invalid. */
@@ -164,9 +146,6 @@ public class WhisperClient {
                 .build();
 
         Call call = httpClient.newCall(request);
-        if (TAG_PARTIAL.equals(requestTag)) {
-            call.timeout().timeout(3500, TimeUnit.MILLISECONDS);
-        }
 
         long startTime = System.currentTimeMillis();
         call.enqueue(new Callback() {

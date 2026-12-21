@@ -25,7 +25,7 @@
 
 **SwiftKeyWhisper** is a lightweight LSPosed module that seamlessly redirects Microsoft SwiftKey's internal `SpeechRecognizer` pipeline to the state-of-the-art **OpenAI Whisper Large v3** model hosted on **Groq Cloud**.
 
-Instead of treating voice input as a separate detached keyboard overlay, SwiftKeyWhisper hooks directly into the core IME pipeline. It allows users to dictate seamlessly at human conversational speed with near-instantaneous (~250ms) streaming partial feedback, zero transcription stutter, and perfect Turkish/English mixed technical phrase comprehension.
+Instead of treating voice input as a separate detached keyboard overlay, SwiftKeyWhisper hooks directly into the core IME pipeline. It allows users to dictate seamlessly at human conversational speed with live words from the phone's own recognizer while you speak, zero transcription stutter, and perfect Turkish/English mixed technical phrase comprehension.
 
 ---
 
@@ -46,9 +46,9 @@ Instead of treating voice input as a separate detached keyboard overlay, SwiftKe
 <tr>
 <td width="50%">
 
-### 🚀 Ultra-Low Latency Streaming
+### 🚀 Live Preview + Whisper Final
 * **Groq LPU Hardware Acceleration:** Leveraging Whisper Large v3 inference with sub-350ms turnaround times.
-* **Live Word Streaming:** Real-time partial transcriptions flow directly into SwiftKey's active composing region (`setComposingText`) as you speak.
+* **Live Preview:** The same mic audio is piped to the phone's speech service, so words appear in SwiftKey's composing region as you speak at no API cost; Whisper then replaces each sentence.
 
 </td>
 <td width="50%">
@@ -119,7 +119,6 @@ flowchart TD
     end
 
     subgraph Cloud ["Groq AI Engine"]
-        WhisperPartial["Live Partial Stream<br/>(1000ms Segments)"]
         WhisperFinal["Final Whisper Large v3<br/>(Segment Context Chaining)"]
     end
 
@@ -130,9 +129,9 @@ flowchart TD
     DSP --> VAD
     VAD -->|Speech Onset / Offset| Lottie
     VAD -->|Speech Start / End| Earcon
-    VAD -->|Audio Stream| WhisperPartial
+    AR -->|PCM pipe| Preview["Device Recognizer<br/>(Live Preview)"]
     VAD -->|Committed Sentence| WhisperFinal
-    WhisperPartial -->|setComposingText| Fluency
+    Preview -->|setComposingText| Fluency
     WhisperFinal -->|onResults| Fluency
 ```
 
@@ -178,9 +177,7 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 | **Prompt / Context** | `prompt` | `""` | Initial prompt for Whisper context and vocabulary steering. |
 | **Silence Timeout** | `silence_timeout_ms` | `1000 ms` | Duration of silence before finalizing sentence segment via Silero VAD. |
 | **Auto Stop Timeout** | `auto_stop_timeout_ms` | `3000 ms` | Duration of silence before automatically ending session to static mic (0 to disable / continuous). |
-| **Live Streaming** | `streaming_enabled` | `false` | Experimental, not efficient: real-time partial word streaming sends a request about every second and can hit API rate limits. Recommended: off. |
-| **Partial Interval** | `partial_interval_ms`| `1000 ms` | Frequency of intermediate streaming requests. |
-| **Live Preview** | `native_preview` | `true` | Android 13+: our mic audio is piped to the phone's speech service (`EXTRA_AUDIO_SOURCE`) for live words at no API cost; Whisper replaces each sentence with its final text and the native text is the fallback when Whisper returns nothing. Replaces Live Streaming while on. |
+| **Live Preview** | `native_preview` | `true` | Android 13+: our mic audio is piped to the phone's speech service (`EXTRA_AUDIO_SOURCE`) for live words at no API cost; Whisper replaces each sentence with its final text and the native text is the fallback when Whisper returns nothing. |
 | **Copy to Clipboard** | `copy_to_clipboard` | `true` | Each finished dictation becomes one clipboard entry (visible in SwiftKey clipboard history). Never for cancelled sessions or password/incognito fields. |
 | **Sound Effects** | `sound_effects_enabled` | `true` | Plays low-latency start/stop dictation earcons. |
 | **Earcon Volume** | `earcon_volume` | `50%` | Relative volume slider (0-100%) for acoustic cues, respecting ringer mode. |

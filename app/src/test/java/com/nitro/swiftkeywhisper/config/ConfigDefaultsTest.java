@@ -6,16 +6,14 @@ import static org.junit.Assert.*;
 
 /**
  * Locks the factory defaults to the settings proven stable in the field
- * (device: silence 1000, auto-stop 3000, streaming off, earcon 50).
+ * (device: silence 1000, auto-stop 3000, earcon 50).
  */
 public class ConfigDefaultsTest {
     @Test
     public void defaultsMatchFieldProvenStableSettings() {
         assertEquals(1000, ConfigManager.DEFAULT_SILENCE_TIMEOUT_MS);
         assertEquals(3000, ConfigManager.DEFAULT_AUTO_STOP_TIMEOUT_MS);
-        assertFalse("canlı akış varsayılan kapalı (API limitine takılıyor)", ConfigManager.DEFAULT_STREAMING_ENABLED);
         assertEquals(50, ConfigManager.DEFAULT_EARCON_VOLUME);
-        assertEquals(1000, ConfigManager.DEFAULT_PARTIAL_INTERVAL_MS);
         assertTrue(ConfigManager.DEFAULT_AUTO_LANGUAGE);
         assertTrue(ConfigManager.DEFAULT_SOUND_EFFECTS_ENABLED);
         assertTrue(ConfigManager.DEFAULT_AUDIO_DUCKING_ENABLED);
@@ -23,6 +21,29 @@ public class ConfigDefaultsTest {
         assertEquals("", ConfigManager.DEFAULT_PROMPT);
         assertTrue("dikte metni panoya da kopyalanir", ConfigManager.DEFAULT_COPY_TO_CLIPBOARD);
         assertTrue("konusurken native onizleme, finalde Whisper", ConfigManager.DEFAULT_NATIVE_PREVIEW);
+    }
+
+    @Test
+    public void whisperStreamingPartialsAreGone() {
+        // Live text comes from the native preview; per-second Whisper partial requests were removed.
+        for (String name : new String[]{"KEY_STREAMING_ENABLED", "KEY_PARTIAL_INTERVAL_MS",
+                "DEFAULT_STREAMING_ENABLED", "DEFAULT_PARTIAL_INTERVAL_MS"}) {
+            assertFalse(name, hasField(ConfigManager.class, name));
+        }
+        assertFalse(hasField(com.nitro.swiftkeywhisper.network.WhisperClient.class, "TAG_PARTIAL"));
+        assertFalse(hasField(SettingProfiles.class, "STREAMING_WARNING"));
+        for (java.lang.reflect.Method m : com.nitro.swiftkeywhisper.network.WhisperClient.class.getDeclaredMethods()) {
+            assertFalse(m.getName(), m.getName().toLowerCase().contains("partial"));
+        }
+    }
+
+    private static boolean hasField(Class<?> c, String name) {
+        try {
+            c.getDeclaredField(name);
+            return true;
+        } catch (NoSuchFieldException e) {
+            return false;
+        }
     }
 
     @Test

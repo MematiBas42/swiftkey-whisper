@@ -24,8 +24,6 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -76,21 +74,6 @@ public class AudioRecorderManager {
     private Runnable autoStopRunnable;
 
     private final ExecutorService segmentExecutor = Executors.newSingleThreadExecutor();
-    private final ScheduledExecutorService partialScheduler = Executors.newSingleThreadScheduledExecutor();
-    private ScheduledFuture<?> partialTaskFuture;
-
-    // VAD-Guided Streaming Parameters
-    private static final int MIN_PARTIAL_AUDIO_BYTES = 16000; // 500ms at 16kHz 16-bit mono
-    private static final int MIN_SPEECH_DELTA_BYTES = 3200;   // 100ms new audio since last partial
-    private static final long PARTIAL_IN_FLIGHT_TIMEOUT_MS = 3000L;
-
-    private final AtomicBoolean isPartialInFlight = new AtomicBoolean(false);
-    private final AtomicBoolean hasPendingBoundary = new AtomicBoolean(false);
-    private final AtomicInteger partialSequenceGenerator = new AtomicInteger(0);
-    private volatile int lastDeliveredSequenceId = 0;
-    private volatile int lastPartialAudioBytes = 0;
-    private volatile long lastPartialDispatchTimeMs = 0L;
-    private final Object sequenceFenceLock = new Object();
 
     private RecognitionListener currentListener;
     private ConfigManager currentConfig;
@@ -390,11 +373,6 @@ public class AudioRecorderManager {
                 public void onSpeechEnd() {
                     handleSpeechOffset(sessionId);
                 }
-
-                @Override
-                public void onAcousticBoundary() {
-                    handleAcousticBoundary(sessionId);
-                }
             });
 
             audioRecord.startRecording();
@@ -478,14 +456,8 @@ public class AudioRecorderManager {
             }
         }
 
-        partialSequenceGenerator.set(0);
-        lastDeliveredSequenceId = 0;
-        lastPartialAudioBytes = 0;
-        isPartialInFlight.set(false);
-        hasPendingBoundary.set(false);
-
         if (vad != null) {
-            vad.notifyPartialDispatched();
+            vad.resetBoundaryClock();
         }
     }
 
@@ -526,10 +498,6 @@ public class AudioRecorderManager {
             }
         }
 
-        stopPartialScheduler();
-        WhisperClient.cancelPartialRequests();
-        isPartialInFlight.set(false);
-        hasPendingBoundary.set(false);
 
         // Arm auto-stop timer after sentence ends
         int autoStopMs = currentConfig != null ? currentConfig.getAutoStopTimeoutMs() : ConfigManager.DEFAULT_AUTO_STOP_TIMEOUT_MS;
@@ -706,129 +674,6 @@ public class AudioRecorderManager {
         }
     }
 
-    public void handleAcousticBoundary(int sessionId) {
-        final int utteranceId = utteranceEpoch.get();
-        if (sessionId != sessionEpoch.get() || !isRecording || !isSpeechActive.get()) {
-            return;
-        }
-        if (currentConfig == null || !currentConfig.isStreamingEnabled() || preview != null) {
-            return; // native preview, when running, replaces Whisper streaming partials
-        }
-
-        byte[] snapshot;
-        synchronized (pcmLock) {
-            snapshot = currentSentencePcm != null ? currentSentencePcm.toByteArray() : null;
-        }
-
-        if (snapshot == null || snapshot.length < MIN_PARTIAL_AUDIO_BYTES) {
-            return;
-        }
-
-        if ((snapshot.length - lastPartialAudioBytes) < MIN_SPEECH_DELTA_BYTES) {
-            return;
-        }
-
-        // Concurrency gating: allow only 1 in-flight partial request
-        if (isPartialInFlight.get()) {
-            long inFlightDuration = System.currentTimeMillis() - lastPartialDispatchTimeMs;
-            if (inFlightDuration > PARTIAL_IN_FLIGHT_TIMEOUT_MS) {
-                Log.w(TAG, "In-flight partial timed out (" + inFlightDuration + "ms), cancelling and resetting gate");
-                WhisperClient.cancelPartialRequests();
-                isPartialInFlight.set(false);
-            } else {
-                // Coalesce: mark pending boundary while partial in-flight
-                hasPendingBoundary.set(true);
-                Log.d(TAG, "Coalescing acoustic boundary: marked pending while partial in-flight (" + inFlightDuration + "ms)");
-                return;
-            }
-        }
-
-        dispatchPartialSnapshot(sessionId, utteranceId, snapshot);
-    }
-
-    private void checkAndDispatchPending(int sessionId) {
-        if (hasPendingBoundary.compareAndSet(true, false)) {
-            if (sessionId == sessionEpoch.get() && isRecording && isSpeechActive.get()) {
-                segmentExecutor.execute(() -> handleAcousticBoundary(sessionId));
-            }
-        }
-    }
-
-    private void dispatchPartialSnapshot(int sessionId, int utteranceId, byte[] snapshot) {
-        if (!isPartialInFlight.compareAndSet(false, true)) {
-            return;
-        }
-
-        lastPartialDispatchTimeMs = System.currentTimeMillis();
-        lastPartialAudioBytes = snapshot.length;
-        final int seqId = partialSequenceGenerator.incrementAndGet();
-
-        // Reset dynamic acoustic boundary decay on VAD
-        if (vad != null) {
-            vad.notifyPartialDispatched();
-        }
-
-        byte[] wavBytes = WavWriter.pcmToWav(snapshot, SAMPLE_RATE, 1, 16);
-        Log.d(TAG, "Dispatching VAD-guided partial [seq " + seqId + ", " + wavBytes.length + " bytes WAV, session " + sessionId + ", utterance " + utteranceId + "]");
-
-        WhisperClient.transcribePartial(wavBytes, currentConfig, currentLanguage, new WhisperClient.TranscriptionCallback() {
-            @Override
-            public void onSuccess(String text) {
-                isPartialInFlight.set(false);
-                checkAndDispatchPending(sessionId);
-
-                if (sessionId != sessionEpoch.get() || utteranceId != utteranceEpoch.get() || !isRecording || !isSpeechActive.get()) {
-                    Log.d(TAG, "Partial dropped: session/utterance expired or speech inactive [seq " + seqId + "]");
-                    return;
-                }
-
-                if (text == null || text.trim().isEmpty()) {
-                    return;
-                }
-
-                synchronized (sequenceFenceLock) {
-                    if (seqId <= lastDeliveredSequenceId) {
-                        Log.d(TAG, "Dropping out-of-order partial: seq " + seqId + " <= lastDelivered " + lastDeliveredSequenceId);
-                        return;
-                    }
-                    lastDeliveredSequenceId = seqId;
-                }
-
-                final RecognitionListener listener = currentListener;
-                if (listener != null) {
-                    mainHandler.post(() -> {
-                        if (sessionId == sessionEpoch.get() && utteranceId == utteranceEpoch.get() && currentListener == listener && isRecording && isSpeechActive.get()) {
-                            Bundle bundle = createResultsBundle(text, false);
-                            listener.onPartialResults(bundle);
-                        }
-                    });
-                }
-            }
-
-            @Override
-            public void onError(String errorMessage) {
-                isPartialInFlight.set(false);
-                checkAndDispatchPending(sessionId);
-                Log.d(TAG, "Partial error suppressed [seq " + seqId + "]: " + errorMessage);
-            }
-        });
-    }
-
-    private void startPartialScheduler(int sessionId) {
-        if (vad != null) {
-            vad.notifyPartialDispatched();
-        }
-    }
-
-    private void stopPartialScheduler() {
-        if (partialTaskFuture != null) {
-            partialTaskFuture.cancel(false);
-            partialTaskFuture = null;
-        }
-        isPartialInFlight.set(false);
-        hasPendingBoundary.set(false);
-    }
-
     private synchronized void scheduleAutoStop(int sessionId, long delayMs) {
         cancelAutoStop();
         if (currentConfig == null || delayMs <= 0) {
@@ -884,8 +729,6 @@ public class AudioRecorderManager {
             sessionTimeoutRunnable = null;
         }
 
-        stopPartialScheduler();
-        WhisperClient.cancelPartialRequests();
 
         try {
             effectsHelper.release();
@@ -1018,7 +861,6 @@ public class AudioRecorderManager {
         }
 
         cancelAutoStop();
-        stopPartialScheduler();
         WhisperClient.cancelAllRequests();
 
         try {
@@ -1075,7 +917,6 @@ public class AudioRecorderManager {
         }
         mainHandler.removeCallbacksAndMessages(null);
 
-        stopPartialScheduler();
         WhisperClient.cancelAllRequests();
 
         try {
