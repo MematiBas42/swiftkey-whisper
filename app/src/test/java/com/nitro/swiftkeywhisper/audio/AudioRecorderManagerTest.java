@@ -14,6 +14,25 @@ public class AudioRecorderManagerTest {
     }
 
     @Test
+    public void userTapWhileRecordingFinishesSessionInsteadOfCancelling() {
+        manager.setRecordingForTest(true);
+        int sessionId = manager.getSessionId();
+
+        assertTrue("tap must be consumed so SwiftKey does not turn it into cancel", manager.finishOnUserTap());
+
+        assertFalse(manager.isRecording());
+        assertEquals("finishing keeps the session (cancel would bump the epoch and drop the tail)",
+                sessionId, manager.getSessionId());
+    }
+
+    @Test
+    public void userTapWhenNotRecordingIsLeftToSwiftKey() {
+        int sessionId = manager.getSessionId();
+        assertFalse(manager.finishOnUserTap());
+        assertEquals(sessionId, manager.getSessionId());
+    }
+
+    @Test
     public void testInitialState() {
         assertNotNull(manager);
         assertFalse(manager.isRecording());

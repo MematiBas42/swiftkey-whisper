@@ -11,6 +11,8 @@ import android.speech.SpeechRecognizer;
 import android.util.Log;
 
 import com.nitro.swiftkeywhisper.audio.AudioRecorderManager;
+import com.nitro.swiftkeywhisper.audio.NativePreviewEngine;
+import com.nitro.swiftkeywhisper.audio.SessionClipboard;
 import com.nitro.swiftkeywhisper.config.ConfigManager;
 import com.nitro.swiftkeywhisper.util.ReflectionHelper;
 
@@ -38,6 +40,14 @@ public class SpeechRecognizerHook {
     private static final Set<Class<?>> hookedClasses = new HashSet<>();
     private static WeakReference<Object> lastLottieViewRef = new WeakReference<>(null);
     private static volatile boolean isSessionStarted = false;
+
+    // Lottie range last applied by us: re-applying restarts the animation from its first frame,
+    // and live preview partials arrive several times per second.
+    private static final int RANGE_NONE = -1;
+    private static final int RANGE_OPEN = 0;
+    private static final int RANGE_QUIET = 1;
+    private static final int RANGE_TALK = 2;
+    private static volatile int lastLottieRange = RANGE_NONE;
 
     public static void initHook(XposedModule module, ClassLoader classLoader, Context context) {
         appContext = context;
@@ -143,6 +153,9 @@ public class SpeechRecognizerHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object thisObj = chain.getThisObject();
+                            if (NativePreviewEngine.isOwnRecognizer(thisObj)) {
+                                return chain.proceed(); // our live-preview recognizer, not SwiftKey's
+                            }
                             Object listenerArg = chain.getArg(0);
                             if (thisObj != null && listenerArg instanceof RecognitionListener) {
                                 listenerMap.put(thisObj, (RecognitionListener) listenerArg);
@@ -163,6 +176,9 @@ public class SpeechRecognizerHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object thisObj = chain.getThisObject();
+                            if (NativePreviewEngine.isOwnRecognizer(thisObj)) {
+                                return chain.proceed();
+                            }
                             module.log(Log.INFO, TAG, ">>> Intercepted startListening() on " + clazz.getSimpleName() +
                                     " (" + System.identityHashCode(thisObj) + ")");
 
@@ -222,6 +238,9 @@ public class SpeechRecognizerHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object thisObj = chain.getThisObject();
+                            if (NativePreviewEngine.isOwnRecognizer(thisObj)) {
+                                return chain.proceed();
+                            }
                             module.log(Log.INFO, TAG, ">>> Intercepted stopListening() on " + clazz.getSimpleName() +
                                     " (" + System.identityHashCode(thisObj) + ")");
                             if (isActiveRecognizer(thisObj)) {
@@ -242,6 +261,9 @@ public class SpeechRecognizerHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object thisObj = chain.getThisObject();
+                            if (NativePreviewEngine.isOwnRecognizer(thisObj)) {
+                                return chain.proceed();
+                            }
                             module.log(Log.INFO, TAG, "Intercepted cancel() on " + clazz.getSimpleName() +
                                     " (" + System.identityHashCode(thisObj) + ")");
                             if (isActiveRecognizer(thisObj)) {
@@ -265,6 +287,9 @@ public class SpeechRecognizerHook {
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .intercept(chain -> {
                             Object thisObj = chain.getThisObject();
+                            if (NativePreviewEngine.isOwnRecognizer(thisObj)) {
+                                return chain.proceed();
+                            }
                             module.log(Log.INFO, TAG, "Intercepted destroy() on " + clazz.getSimpleName() +
                                     " (" + System.identityHashCode(thisObj) + ")");
                             if (isActiveRecognizer(thisObj)) {
@@ -290,6 +315,7 @@ public class SpeechRecognizerHook {
 
     public static void resetLottieMicrophoneView(XposedModule module) {
         isSessionStarted = false;
+        lastLottieRange = RANGE_NONE;
         Object view = lastLottieViewRef != null ? lastLottieViewRef.get() : null;
         if (view != null) {
             mainHandler.post(() -> {
@@ -311,6 +337,28 @@ public class SpeechRecognizerHook {
             } catch (Throwable t) {
                 module.log(Log.WARN, TAG, "LottieVoiceMicrophoneView not found: " + t.getMessage());
                 return;
+            }
+
+            // Mic tap while recording = "I'm done": finish like the silence auto-stop so the pending
+            // speech is still written. SwiftKey would map the tap to Over(BUTTON) -> destroy() -> cancel.
+            final Class<?> micViewClass = lottieViewClass;
+            try {
+                Method performClick = android.view.View.class.getDeclaredMethod("performClick");
+                module.hook(performClick)
+                        .setPriority(XposedInterface.PRIORITY_DEFAULT)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            Object view = chain.getThisObject();
+                            if (view != null && micViewClass.isInstance(view)
+                                    && AudioRecorderManager.getInstance().finishOnUserTap()) {
+                                module.log(Log.INFO, TAG, "Mic tapped while recording: finishing session, tap consumed");
+                                return true;
+                            }
+                            return chain.proceed();
+                        });
+                module.log(Log.INFO, TAG, "Hooked View.performClick for LottieVoiceMicrophoneView");
+            } catch (Throwable t) {
+                module.log(Log.WARN, TAG, "Failed hooking View.performClick: " + t.getMessage());
             }
 
             // Capture instance from constructor
@@ -348,6 +396,7 @@ public class SpeechRecognizerHook {
                                 if (AudioRecorderManager.getInstance().isRecordingActive()) {
                                     boolean speaking = AudioRecorderManager.getInstance().isSpeaking();
                                     ReflectionHelper.callMethod(view, "f", speaking ? 152 : 32, speaking ? 281 : 151, -1);
+                                    lastLottieRange = speaking ? RANGE_TALK : RANGE_QUIET;
                                     return null; // Suppress SwiftKey's fallback while recording is active
                                 }
                                 return chain.proceed(); // Recording inactive: let SwiftKey execute native q0 -> g() cooldown!
@@ -368,6 +417,7 @@ public class SpeechRecognizerHook {
         // 1. VoiceTypingStarting (v50.b1 in 9.13+)
         if (str.startsWith("VoiceTypingStarting") || className.endsWith(".b1")) {
             isSessionStarted = false;
+            lastLottieRange = RANGE_NONE;
             return false; // Let SwiftKey handle starting natively
         }
 
@@ -410,14 +460,17 @@ public class SpeechRecognizerHook {
                 if (!isSessionStarted) {
                     isSessionStarted = true;
                     ReflectionHelper.callMethod(view, "f", 1, 151, -1);
+                    lastLottieRange = RANGE_OPEN;
                     module.log(Log.INFO, TAG, "LottieVoiceMicrophoneView: Fresh open f(1, 151, -1) for " + className);
                 } else {
                     ReflectionHelper.callMethod(view, "f", 32, 151, -1);
+                    lastLottieRange = RANGE_QUIET;
                     module.log(Log.INFO, TAG, "LottieVoiceMicrophoneView: Switched to calm quiet wave f(32, 151, -1) for " + className + " (speaking=false)");
                 }
             } else {
                 isSessionStarted = true;
                 ReflectionHelper.callMethod(view, "f", 152, 281, -1);
+                lastLottieRange = RANGE_TALK;
                 module.log(Log.INFO, TAG, "LottieVoiceMicrophoneView: Started active talk wave f(152, 281, -1) for " + className + " (speaking=true)");
             }
             return true;
@@ -433,7 +486,11 @@ public class SpeechRecognizerHook {
                 ReflectionHelper.setObjectField(view, "f7068t", b1Var);
             } catch (Throwable ignored) {}
 
-            ReflectionHelper.callMethod(view, "f", speaking ? 152 : 32, speaking ? 281 : 151, -1);
+            int desired = speaking ? RANGE_TALK : RANGE_QUIET;
+            if (desired != lastLottieRange) {
+                ReflectionHelper.callMethod(view, "f", speaking ? 152 : 32, speaking ? 281 : 151, -1);
+                lastLottieRange = desired;
+            }
             return true;
         }
 
@@ -441,6 +498,7 @@ public class SpeechRecognizerHook {
         else if (str.startsWith("VoiceTypingOver") || str.startsWith("VoiceTypingError") || str.startsWith("VoiceTypingIdle")
                 || className.endsWith(".q0") || className.endsWith(".o0") || className.endsWith(".e1") || className.endsWith(".f1")) {
             isSessionStarted = false;
+            lastLottieRange = RANGE_NONE;
 
             if (AudioRecorderManager.getInstance().isRecordingActive()) {
                 module.log(Log.INFO, TAG, "LottieVoiceMicrophoneView: stopping active recording on " + className);
@@ -486,6 +544,11 @@ public class SpeechRecognizerHook {
                             .setPriority(XposedInterface.PRIORITY_DEFAULT)
                             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                             .intercept(chain -> {
+                                Object editorArg = chain.getArg(0);
+                                if (editorArg instanceof android.view.inputmethod.EditorInfo) {
+                                    android.view.inputmethod.EditorInfo ei = (android.view.inputmethod.EditorInfo) editorArg;
+                                    AudioRecorderManager.setInputFieldSensitive(SessionClipboard.isSensitiveField(ei.inputType, ei.imeOptions));
+                                }
                                 boolean restarting = (boolean) chain.getArg(1);
                                 if (restarting && AudioRecorderManager.getInstance().isRecording()) {
                                     if (AudioRecorderManager.getInstance().hasPendingUtterance()) {

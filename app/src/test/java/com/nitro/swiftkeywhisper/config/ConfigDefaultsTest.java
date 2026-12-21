@@ -21,6 +21,8 @@ public class ConfigDefaultsTest {
         assertTrue(ConfigManager.DEFAULT_AUDIO_DUCKING_ENABLED);
         assertEquals("whisper-large-v3", ConfigManager.DEFAULT_MODEL);
         assertEquals("", ConfigManager.DEFAULT_PROMPT);
+        assertTrue("dikte metni panoya da kopyalanir", ConfigManager.DEFAULT_COPY_TO_CLIPBOARD);
+        assertTrue("konusurken native onizleme, finalde Whisper", ConfigManager.DEFAULT_NATIVE_PREVIEW);
     }
 
     @Test

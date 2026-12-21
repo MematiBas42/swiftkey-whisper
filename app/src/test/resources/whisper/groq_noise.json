@@ -1,0 +1,16 @@
+{
+ "task": "transcribe",
+ "language": "Turkish",
+ "duration": 3,
+ "text": " Altyazı M.K.",
+ "segments": [
+  {
+   "start": 0,
+   "end": 2.98,
+   "text": " Altyazı M.K.",
+   "avg_logprob": -0.07282518,
+   "compression_ratio": 0.6363636,
+   "no_speech_prob": 0.17346191
+  }
+ ]
+}

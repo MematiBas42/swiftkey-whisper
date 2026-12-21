@@ -1,0 +1,16 @@
+{
+ "task": "transcribe",
+ "language": "Turkish",
+ "duration": 1.968,
+ "text": " Teşekkürler.",
+ "segments": [
+  {
+   "start": 0,
+   "end": 0.96,
+   "text": " Teşekkürler.",
+   "avg_logprob": -0.24074627,
+   "compression_ratio": 0.65217394,
+   "no_speech_prob": 0.0017671585
+  }
+ ]
+}

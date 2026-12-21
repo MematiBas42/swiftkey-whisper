@@ -1,0 +1,24 @@
+{
+ "task": "transcribe",
+ "language": "Turkish",
+ "duration": 8.112000512,
+ "text": " Merhaba, bugün hava çok güzel. Yarın sabah toplantıya gideceğim ve raporu hazırlayacağım.",
+ "segments": [
+  {
+   "start": 0,
+   "end": 2.3,
+   "text": " Merhaba, bugün hava çok güzel.",
+   "avg_logprob": -0.1312705,
+   "compression_ratio": 0.99,
+   "no_speech_prob": 0.0005540848
+  },
+  {
+   "start": 3.6799998,
+   "end": 6.92,
+   "text": " Yarın sabah toplantıya gideceğim ve raporu hazırlayacağım.",
+   "avg_logprob": -0.1312705,
+   "compression_ratio": 0.99,
+   "no_speech_prob": 0.0005540848
+  }
+ ]
+}

@@ -70,6 +70,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvEarconVolumeLabel;
     private Slider sliderEarconVolume;
     private SwitchMaterial swStreaming;
+    private SwitchMaterial swNativePreview;
+    private SwitchMaterial swCopyToClipboard;
     private SwitchMaterial swAutoLanguage;
     private TextInputEditText etLanguage;
 
@@ -137,6 +139,8 @@ public class MainActivity extends AppCompatActivity {
         tvEarconVolumeLabel = findViewById(R.id.tvEarconVolumeLabel);
         sliderEarconVolume = findViewById(R.id.sliderEarconVolume);
         swStreaming = findViewById(R.id.swStreaming);
+        swNativePreview = findViewById(R.id.swNativePreview);
+        swCopyToClipboard = findViewById(R.id.swCopyToClipboard);
         swAutoLanguage = findViewById(R.id.swAutoLanguage);
         etLanguage = findViewById(R.id.etLanguage);
 
@@ -310,6 +314,8 @@ public class MainActivity extends AppCompatActivity {
         updateAutoStopLabel();
 
         swStreaming.setChecked(config.isStreamingEnabled());
+        swNativePreview.setChecked(config.isNativePreviewEnabled());
+        swCopyToClipboard.setChecked(config.isCopyToClipboard());
         swAutoLanguage.setChecked(config.isAutoLanguage());
         swSoundEffects.setChecked(config.isSoundEffectsEnabled());
         int earconVol = config.getEarconVolume();
@@ -328,6 +334,8 @@ public class MainActivity extends AppCompatActivity {
         config.setSilenceTimeoutMs((int) sliderSilence.getValue());
         config.setAutoStopTimeoutMs((int) sliderAutoStop.getValue());
         config.setStreamingEnabled(swStreaming.isChecked());
+        config.setNativePreviewEnabled(swNativePreview.isChecked());
+        config.setCopyToClipboard(swCopyToClipboard.isChecked());
         config.setAutoLanguage(swAutoLanguage.isChecked());
         config.setSoundEffectsEnabled(swSoundEffects.isChecked());
         config.setEarconVolume((int) sliderEarconVolume.getValue());

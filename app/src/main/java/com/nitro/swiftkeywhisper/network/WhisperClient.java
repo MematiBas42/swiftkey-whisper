@@ -109,10 +109,16 @@ public class WhisperClient {
     }
 
     private static void transcribeInternal(byte[] wavBytes, ConfigManager config, String dynamicLang, String requestTag, TranscriptionCallback callback) {
-        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, true);
+        boolean verbose = config != null && HallucinationFilter.supportsVerboseJson(config.getModel());
+        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, true, verbose);
     }
 
-    private static void transcribeInternal(byte[] wavBytes, ConfigManager config, String dynamicLang, String requestTag, TranscriptionCallback callback, boolean withPrompt) {
+    /** HTTP 400 for a verbose_json request: the server does not know the format, resend as json. */
+    static boolean isVerboseFormatRejected(int httpCode, boolean verbose) {
+        return verbose && httpCode == 400;
+    }
+
+    private static void transcribeInternal(byte[] wavBytes, ConfigManager config, String dynamicLang, String requestTag, TranscriptionCallback callback, boolean withPrompt, boolean verbose) {
         String apiKey = ConfigManager.sanitizeApiKey(config != null ? config.getApiKey() : null);
         if (apiKey.isEmpty()) {
             callback.onError("API Key is not configured in SwiftKey Whisper app.");
@@ -126,7 +132,7 @@ public class WhisperClient {
                 .setType(MultipartBody.FORM)
                 .addFormDataPart("file", "audio.wav", fileBody)
                 .addFormDataPart("model", config.getModel())
-                .addFormDataPart("response_format", "json")
+                .addFormDataPart("response_format", verbose ? "verbose_json" : "json")
                 .addFormDataPart("temperature", "0");
 
         // Resolve language: dynamic intent language takes precedence if autoLanguage is enabled
@@ -199,7 +205,13 @@ public class WhisperClient {
                     if (withPrompt && isInvalidPromptError(response.code(), responseBody)) {
                         // Never lose speech over an optional context prompt: resend the same audio without it.
                         Log.w(TAG, "Prompt rejected by API, retrying the same audio without prompt (" + requestTag + ")");
-                        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, false);
+                        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, false, verbose);
+                        return;
+                    }
+                    if (isVerboseFormatRejected(response.code(), verbose)) {
+                        // Per-segment metrics are optional: never lose speech over the response format.
+                        Log.w(TAG, "verbose_json rejected by API, retrying the same audio as json (" + requestTag + ")");
+                        transcribeInternal(wavBytes, config, dynamicLang, requestTag, callback, withPrompt, false);
                         return;
                     }
                     String errorMsg = parseErrorMessage(responseBody, response.code());
@@ -209,8 +221,11 @@ public class WhisperClient {
 
                 try {
                     JSONObject json = new JSONObject(responseBody);
-                    String text = json.optString("text", "").trim();
-                    text = cleanHallucinations(text);
+                    String raw = json.optString("text", "").trim();
+                    String text = HallucinationFilter.fromResponse(json);
+                    if (!text.equals(raw)) {
+                        Log.i(TAG, "Hallucination filter (" + requestTag + "): \"" + raw + "\" -> \"" + text + "\"");
+                    }
 
                     if (call.isCanceled()) {
                         Log.d(TAG, "Call cancelled after parsing, ignoring result for " + requestTag);
@@ -255,38 +270,9 @@ public class WhisperClient {
         return "HTTP " + code + " error";
     }
 
+    /** Text-only hallucination rules (see {@link HallucinationFilter}). */
     public static String cleanHallucinations(String text) {
-        if (text == null) return "";
-        String cleaned = text.trim();
-
-        // Common Whisper hallucinations in silent audio
-        String[] hallucinations = {
-                "Altyazı M.K.",
-                "Altyazı",
-                "İzlediğiniz için teşekkürler.",
-                "İzlediğiniz için teşekkür ederiz.",
-                "Abone olmayı unutmayın.",
-                "Beğenmeyi ve abone olmayı unutmayın.",
-                "Thank you for watching.",
-                "Thank you.",
-                "Thanks for watching.",
-                "Subtitles by the Amara.org community",
-                "Subtitles by",
-                "Please subscribe"
-        };
-
-        for (String h : hallucinations) {
-            if (cleaned.equalsIgnoreCase(h) || cleaned.equalsIgnoreCase(h + ".")) {
-                return "";
-            }
-        }
-
-        // Drop isolated repeated punctuation marks e.g. "...", "!"
-        if (cleaned.matches("^[.\\-–—,!? ]+$")) {
-            return "";
-        }
-
-        return cleaned;
+        return HallucinationFilter.cleanText(text);
     }
     public static void fetchAvailableModels(String apiKey, ModelsCallback callback) {
         String cleanKey = ConfigManager.sanitizeApiKey(apiKey);

@@ -25,6 +25,8 @@ public class ConfigManager {
     public static final String KEY_EARCON_VOLUME = "earcon_volume";
     public static final String KEY_AUTO_STOP_TIMEOUT_MS = "auto_stop_timeout_ms";
     public static final String KEY_AUDIO_DUCKING_ENABLED = "audio_ducking_enabled";
+    public static final String KEY_COPY_TO_CLIPBOARD = "copy_to_clipboard";
+    public static final String KEY_NATIVE_PREVIEW = "native_preview";
 
     public static final String DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions";
     public static final String DEFAULT_MODEL = "whisper-large-v3";
@@ -37,6 +39,8 @@ public class ConfigManager {
     public static final int DEFAULT_EARCON_VOLUME = 50; // 0-100%
     public static final int DEFAULT_AUTO_STOP_TIMEOUT_MS = 3000; // 3s silence auto-terminates session to static mic
     public static final boolean DEFAULT_AUDIO_DUCKING_ENABLED = true;
+    public static final boolean DEFAULT_COPY_TO_CLIPBOARD = true; // finished dictation also lands in clipboard history
+    public static final boolean DEFAULT_NATIVE_PREVIEW = true; // device recognizer shows live text, Whisper writes the final
 
     public static String getDefaultSystemLanguage() {
         try {
@@ -74,6 +78,8 @@ public class ConfigManager {
     private int earconVolume = DEFAULT_EARCON_VOLUME;
     private int autoStopTimeoutMs = DEFAULT_AUTO_STOP_TIMEOUT_MS;
     private boolean audioDuckingEnabled = DEFAULT_AUDIO_DUCKING_ENABLED;
+    private boolean copyToClipboard = DEFAULT_COPY_TO_CLIPBOARD;
+    private boolean nativePreview = DEFAULT_NATIVE_PREVIEW;
 
     // Rolling context history for Whisper prompt chaining (~150 words)
     private final LinkedList<String> recentWords = new LinkedList<>();
@@ -137,6 +143,8 @@ public class ConfigManager {
             this.earconVolume = prefs.getInt(KEY_EARCON_VOLUME, DEFAULT_EARCON_VOLUME);
             this.autoStopTimeoutMs = prefs.getInt(KEY_AUTO_STOP_TIMEOUT_MS, DEFAULT_AUTO_STOP_TIMEOUT_MS);
             this.audioDuckingEnabled = prefs.getBoolean(KEY_AUDIO_DUCKING_ENABLED, DEFAULT_AUDIO_DUCKING_ENABLED);
+            this.copyToClipboard = prefs.getBoolean(KEY_COPY_TO_CLIPBOARD, DEFAULT_COPY_TO_CLIPBOARD);
+            this.nativePreview = prefs.getBoolean(KEY_NATIVE_PREVIEW, DEFAULT_NATIVE_PREVIEW);
         } catch (Throwable t) {
             Log.w(TAG, "Failed reading preferences: " + t.getMessage());
         }
@@ -174,6 +182,8 @@ public class ConfigManager {
                 .putInt(KEY_EARCON_VOLUME, earconVolume)
                 .putInt(KEY_AUTO_STOP_TIMEOUT_MS, autoStopTimeoutMs)
                 .putBoolean(KEY_AUDIO_DUCKING_ENABLED, audioDuckingEnabled)
+                .putBoolean(KEY_COPY_TO_CLIPBOARD, copyToClipboard)
+                .putBoolean(KEY_NATIVE_PREVIEW, nativePreview)
                 .apply();
     }
 
@@ -262,4 +272,10 @@ public class ConfigManager {
 
     public boolean isAudioDuckingEnabled() { return audioDuckingEnabled; }
     public void setAudioDuckingEnabled(boolean audioDuckingEnabled) { this.audioDuckingEnabled = audioDuckingEnabled; }
+
+    public boolean isCopyToClipboard() { return copyToClipboard; }
+    public void setCopyToClipboard(boolean copyToClipboard) { this.copyToClipboard = copyToClipboard; }
+
+    public boolean isNativePreviewEnabled() { return nativePreview; }
+    public void setNativePreviewEnabled(boolean nativePreview) { this.nativePreview = nativePreview; }
 }

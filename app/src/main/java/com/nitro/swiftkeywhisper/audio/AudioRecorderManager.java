@@ -59,6 +59,13 @@ public class AudioRecorderManager {
 
     // Segment requests run in parallel; this releases their text in the order it was spoken.
     private final SegmentSequencer sequencer = new SegmentSequencer(this::emitSegmentText);
+    private final SessionClipboard clipboard = new SessionClipboard(this::copyToSystemClipboard);
+    private static volatile boolean inputFieldSensitive = false;
+
+    // Live preview from the device recognizer (null when off/unsupported); Whisper stays the final text.
+    private volatile NativePreviewEngine preview;
+    private volatile String lastShownPreview;
+    private final java.util.Map<Integer, String> nativeFallbacks = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final Object pcmLock = new Object();
     private ByteArrayOutputStream currentSentencePcm;
@@ -226,6 +233,90 @@ public class AudioRecorderManager {
         this.isRecording = recording;
     }
 
+    /** Current editor is a password/incognito field: its dictation is never copied to the clipboard. */
+    public static void setInputFieldSensitive(boolean sensitive) {
+        inputFieldSensitive = sensitive;
+    }
+
+    /**
+     * The user tapped the mic while we record. Finish exactly like the silence auto-stop (pending
+     * speech is still transcribed and written) and consume the tap; SwiftKey would turn it into
+     * Over(BUTTON) -> destroy() -> cancel(), dropping the tail. Not recording: SwiftKey handles it.
+     */
+    public synchronized boolean finishOnUserTap() {
+        if (!isRecording) {
+            return false;
+        }
+        Log.i(TAG, "Mic tapped while recording: finishing session " + sessionEpoch.get() + " like auto-stop");
+        stopListening();
+        return true;
+    }
+
+    private void copyToSystemClipboard(String text) {
+        Context ctx = appContext;
+        if (ctx == null) {
+            return;
+        }
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("SwiftKey Whisper", text));
+            Log.i(TAG, "Session text copied to clipboard (" + text.length() + " chars)");
+        }
+    }
+
+    /** Main thread: show the native words of the current utterance as SwiftKey's live partial. */
+    private void onPreviewChanged(int sessionId) {
+        NativePreviewEngine p = preview;
+        if (p == null || sessionId != sessionEpoch.get() || !isRecording || !isSwiftKeySpeaking.get()) {
+            return;
+        }
+        String text = p.aligner.previewText();
+        if (text.isEmpty() || text.equals(lastShownPreview)) {
+            return;
+        }
+        lastShownPreview = text;
+        RecognitionListener listener = currentListener;
+        if (listener != null) {
+            listener.onPartialResults(createResultsBundle(text, false));
+        }
+    }
+
+    /** Our VAD closed a segment: its native words become the fallback if Whisper returns nothing. */
+    private String takeNativeSegment() {
+        NativePreviewEngine p = preview;
+        lastShownPreview = null;
+        return p != null ? p.aligner.markBoundary() : null;
+    }
+
+    private void rememberFallback(int seq, String nativeText) {
+        if (nativeText != null && !nativeText.trim().isEmpty()) {
+            nativeFallbacks.put(seq, nativeText);
+        }
+    }
+
+    /** Whisper text, or the native text of the same segment when Whisper produced nothing. */
+    private String finalTextFor(int seq, String whisperText) {
+        String nativeText = nativeFallbacks.remove(seq);
+        String chosen = PreviewAligner.pickFinal(whisperText, nativeText);
+        if (chosen != null && chosen != whisperText) {
+            Log.i(TAG, "Whisper gave no text for seq " + seq + ", using native preview text");
+        }
+        return chosen;
+    }
+
+    private void stopPreview(boolean cancelNow) {
+        NativePreviewEngine p = preview;
+        preview = null;
+        lastShownPreview = null;
+        if (p != null) {
+            if (cancelNow) {
+                p.cancel();
+            } else {
+                p.finish();
+            }
+        }
+    }
+
     public synchronized void startRecording(RecognitionListener listener, ConfigManager config, String dynamicLang) {
         startRecording(this.appContext, listener, config, dynamicLang);
     }
@@ -256,6 +347,9 @@ public class AudioRecorderManager {
         this.currentConfig = config;
         this.currentLanguage = dynamicLang;
         this.currentConfig.clearContext(); // Reset session context
+        clipboard.begin(config.isCopyToClipboard(), inputFieldSensitive);
+        stopPreview(true);
+        nativeFallbacks.clear();
 
         int minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT);
         int bufferSize = Math.max(minBufferSize, 4096);
@@ -305,6 +399,11 @@ public class AudioRecorderManager {
             audioRecord.startRecording();
             isRecording = true;
             isSpeechActive.set(false);
+
+            if (config.isNativePreviewEnabled()) {
+                String previewLang = dynamicLang != null && !dynamicLang.trim().isEmpty() ? dynamicLang : config.getLanguage();
+                preview = NativePreviewEngine.start(appContext, previewLang, () -> onPreviewChanged(sessionId));
+            }
 
             requestMediaAudioFocus();
 
@@ -444,6 +543,7 @@ public class AudioRecorderManager {
                 currentSentencePcm.reset();
             }
         }
+        String nativeText = takeNativeSegment();
 
         if (pcmData.length < 9600) {
             Log.d(TAG, "Sentence audio too short (" + pcmData.length + " bytes), ignoring.");
@@ -452,6 +552,7 @@ public class AudioRecorderManager {
 
         inFlightSegments.incrementAndGet();
         final int seq = sequencer.reserve();
+        rememberFallback(seq, nativeText);
         segmentExecutor.execute(() -> processSentenceSegment(sessionId, seq, pcmData));
     }
 
@@ -462,6 +563,7 @@ public class AudioRecorderManager {
         if (currentConfig != null) {
             currentConfig.appendContextText(text);
         }
+        clipboard.append(text);
         final RecognitionListener listener = currentListener;
         if (listener != null) {
             mainHandler.post(() -> {
@@ -498,7 +600,7 @@ public class AudioRecorderManager {
                         Log.d(TAG, "Whisper returned empty segment text [seq " + seq + "]");
                     }
                     // Blank text still releases its slot so later segments are never held back.
-                    sequencer.complete(seq, text);
+                    sequencer.complete(seq, finalTextFor(seq, text));
                 } finally {
                     onSegmentFinished(sessionId);
                 }
@@ -519,7 +621,12 @@ public class AudioRecorderManager {
                         }
                     }, delayMs);
                 } else {
-                    sequencer.fail(seq);
+                    String fallback = finalTextFor(seq, null);
+                    if (fallback != null) {
+                        sequencer.complete(seq, fallback);
+                    } else {
+                        sequencer.fail(seq);
+                    }
                     onSegmentFinished(sessionId);
                 }
             }
@@ -603,8 +710,8 @@ public class AudioRecorderManager {
         if (sessionId != sessionEpoch.get() || !isRecording || !isSpeechActive.get()) {
             return;
         }
-        if (currentConfig == null || !currentConfig.isStreamingEnabled()) {
-            return;
+        if (currentConfig == null || !currentConfig.isStreamingEnabled() || preview != null) {
+            return; // native preview, when running, replaces Whisper streaming partials
         }
 
         byte[] snapshot;
@@ -802,11 +909,14 @@ public class AudioRecorderManager {
             remainingPcm = currentSentencePcm != null ? currentSentencePcm.toByteArray() : new byte[0];
             currentSentencePcm = null;
         }
+        String nativeTail = takeNativeSegment();
+        stopPreview(false);
 
         // Final closure: if audio was pending, transcribe it before closing
         if (remainingPcm.length > 9600) {
             inFlightSegments.incrementAndGet();
             final int tailSeq = sequencer.reserve();
+            rememberFallback(tailSeq, nativeTail);
             byte[] wavBytes = WavWriter.pcmToWav(prepareSegmentPcm(remainingPcm), SAMPLE_RATE, 1, 16);
             final int[] retryAttempts = new int[]{0};
             final int MAX_TAIL_RETRIES = 3;
@@ -815,7 +925,7 @@ public class AudioRecorderManager {
                 public void onSuccess(String text) {
                     try {
                         if (sessionId == sessionEpoch.get()) {
-                            sequencer.complete(tailSeq, text);
+                            sequencer.complete(tailSeq, finalTextFor(tailSeq, text));
                         }
                     } finally {
                         onSegmentFinished(sessionId);
@@ -837,7 +947,12 @@ public class AudioRecorderManager {
                             }
                         }, delayMs);
                     } else {
-                        sequencer.fail(tailSeq);
+                        String fallback = finalTextFor(tailSeq, null);
+                        if (fallback != null) {
+                            sequencer.complete(tailSeq, fallback);
+                        } else {
+                            sequencer.fail(tailSeq);
+                        }
                         onSegmentFinished(sessionId);
                     }
                 }
@@ -867,6 +982,7 @@ public class AudioRecorderManager {
             return;
         }
         isAwaitingDrain = false;
+        clipboard.finish();
         final RecognitionListener listener = currentListener;
         if (listener != null) {
             mainHandler.post(() -> {
@@ -892,6 +1008,8 @@ public class AudioRecorderManager {
         isAwaitingDrain = false;
         inFlightSegments.set(0);
         sequencer.reset();
+        stopPreview(true);
+        nativeFallbacks.clear();
         Log.i(TAG, "stopSessionOnEditorCleared: host app sent message, stopping voice session [session " + sessionId + "]");
 
         if (appContext != null) {
@@ -940,6 +1058,9 @@ public class AudioRecorderManager {
         isAwaitingDrain = false;
         inFlightSegments.set(0);
         sequencer.reset();
+        clipboard.discard();
+        stopPreview(true);
+        nativeFallbacks.clear();
 
         if (wasRecording && appContext != null) {
             EarconPlayer.getInstance(appContext).playSuccess();
@@ -1027,6 +1148,12 @@ public class AudioRecorderManager {
                     }
 
                     boolean wasSpeaking = isSpeechActive.get();
+
+                    // Continuous audio (silence included) for the native preview; never blocks.
+                    NativePreviewEngine p = preview;
+                    if (p != null) {
+                        p.feed(buffer, read);
+                    }
 
                     // Send to VAD engine
                     if (vad != null) {

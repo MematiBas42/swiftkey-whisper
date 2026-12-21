@@ -310,6 +310,42 @@
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/swNativePreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Live Preview (device recognizer)"
+                        android:textColor="@color/cyber_text_primary"
+                        android:checked="true"
+                        app:thumbTint="@color/neon_cyan"
+                        app:trackTint="@color/neon_cyan_glow" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Shows words as you speak using the phone's speech service (Android 13+, no extra API calls); Whisper then replaces each sentence with its final text. Used instead of Smart Live Streaming when on."
+                        android:textColor="@color/cyber_text_muted"
+                        android:textSize="11sp"
+                        android:layout_marginBottom="8dp" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/swCopyToClipboard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Copy Dictation to Clipboard"
+                        android:textColor="@color/cyber_text_primary"
+                        android:checked="true"
+                        app:thumbTint="@color/neon_cyan"
+                        app:trackTint="@color/neon_cyan_glow" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Each finished dictation is also copied as one clipboard entry (visible in SwiftKey clipboard history). Never for cancelled sessions or password/incognito fields."
+                        android:textColor="@color/cyber_text_muted"
+                        android:textSize="11sp"
+                        android:layout_marginBottom="8dp" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/swAutoLanguage"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
