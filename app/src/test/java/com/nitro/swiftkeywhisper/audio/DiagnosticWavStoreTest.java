@@ -46,6 +46,19 @@ public class DiagnosticWavStoreTest {
     }
 
     @Test
+    public void disabledPolicyWipesStoredRecordingsAndWritesNothing() throws Exception {
+        File dir = java.nio.file.Files.createTempDirectory("diagoff").toFile();
+        DiagnosticWavStore store = new DiagnosticWavStore(dir, 5);
+        store.save("a.wav", new byte[]{1});
+        store.save("b.wav", new byte[]{2});
+        assertNull("off: no store handed to the recorder",
+                AudioRecorderManager.diagnosticStoreFor(store, false));
+        String[] left = dir.list();
+        assertTrue("off: existing recordings deleted", left == null || left.length == 0);
+        assertSame(store, AudioRecorderManager.diagnosticStoreFor(store, true));
+    }
+
+    @Test
     public void nullInputsAreIgnored() {
         DiagnosticWavStore store = new DiagnosticWavStore(new File(tmp.getRoot(), "d"), 5);
         assertNull(store.save(null, new byte[]{1}));

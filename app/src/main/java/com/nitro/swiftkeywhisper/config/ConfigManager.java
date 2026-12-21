@@ -25,6 +25,7 @@ public class ConfigManager {
     public static final String KEY_AUDIO_DUCKING_ENABLED = "audio_ducking_enabled";
     public static final String KEY_COPY_TO_CLIPBOARD = "copy_to_clipboard";
     public static final String KEY_NATIVE_PREVIEW = "native_preview";
+    public static final String KEY_DIAGNOSTIC_RECORDING = "diagnostic_recording";
     public static final String KEY_VAD_ONSET_THRESHOLD = "vad_onset_threshold";
     public static final String KEY_VAD_MIN_SPEECH_MS = "vad_min_speech_ms";
     public static final String KEY_VAD_NOISE_GATE_DBFS = "vad_noise_gate_dbfs";
@@ -39,6 +40,7 @@ public class ConfigManager {
     public static final int DEFAULT_AUTO_STOP_TIMEOUT_MS = 3000; // 3s silence auto-terminates session to static mic
     public static final boolean DEFAULT_AUDIO_DUCKING_ENABLED = true;
     public static final boolean DEFAULT_COPY_TO_CLIPBOARD = true; // finished dictation also lands in clipboard history
+    public static final boolean DEFAULT_DIAGNOSTIC_RECORDING = false; // privacy: no audio on disk unless asked
     public static final boolean DEFAULT_NATIVE_PREVIEW = true; // device recognizer shows live text, Whisper writes the final
 
     public static String getDefaultSystemLanguage() {
@@ -77,6 +79,7 @@ public class ConfigManager {
     private boolean audioDuckingEnabled = DEFAULT_AUDIO_DUCKING_ENABLED;
     private boolean copyToClipboard = DEFAULT_COPY_TO_CLIPBOARD;
     private boolean nativePreview = DEFAULT_NATIVE_PREVIEW;
+    private boolean diagnosticRecording = DEFAULT_DIAGNOSTIC_RECORDING;
     private float vadOnsetThreshold = com.nitro.swiftkeywhisper.audio.VadTuning.DEFAULT_ONSET;
     private int vadMinSpeechMs = com.nitro.swiftkeywhisper.audio.VadTuning.DEFAULT_MIN_SPEECH_MS;
     private int vadNoiseGateDbfs = com.nitro.swiftkeywhisper.audio.VadTuning.GATE_OFF_DBFS;
@@ -143,6 +146,7 @@ public class ConfigManager {
             this.audioDuckingEnabled = prefs.getBoolean(KEY_AUDIO_DUCKING_ENABLED, DEFAULT_AUDIO_DUCKING_ENABLED);
             this.copyToClipboard = prefs.getBoolean(KEY_COPY_TO_CLIPBOARD, DEFAULT_COPY_TO_CLIPBOARD);
             this.nativePreview = prefs.getBoolean(KEY_NATIVE_PREVIEW, DEFAULT_NATIVE_PREVIEW);
+            this.diagnosticRecording = prefs.getBoolean(KEY_DIAGNOSTIC_RECORDING, DEFAULT_DIAGNOSTIC_RECORDING);
             com.nitro.swiftkeywhisper.audio.VadTuning t = new com.nitro.swiftkeywhisper.audio.VadTuning(
                     prefs.getFloat(KEY_VAD_ONSET_THRESHOLD, com.nitro.swiftkeywhisper.audio.VadTuning.DEFAULT_ONSET),
                     prefs.getInt(KEY_VAD_MIN_SPEECH_MS, com.nitro.swiftkeywhisper.audio.VadTuning.DEFAULT_MIN_SPEECH_MS),
@@ -187,6 +191,7 @@ public class ConfigManager {
                 .putBoolean(KEY_AUDIO_DUCKING_ENABLED, audioDuckingEnabled)
                 .putBoolean(KEY_COPY_TO_CLIPBOARD, copyToClipboard)
                 .putBoolean(KEY_NATIVE_PREVIEW, nativePreview)
+                .putBoolean(KEY_DIAGNOSTIC_RECORDING, diagnosticRecording)
                 .putFloat(KEY_VAD_ONSET_THRESHOLD, vadOnsetThreshold)
                 .putInt(KEY_VAD_MIN_SPEECH_MS, vadMinSpeechMs)
                 .putInt(KEY_VAD_NOISE_GATE_DBFS, vadNoiseGateDbfs)
@@ -281,6 +286,9 @@ public class ConfigManager {
     public boolean isNativePreviewEnabled() { return nativePreview; }
     public void setNativePreviewEnabled(boolean nativePreview) { this.nativePreview = nativePreview; }
 
+    public boolean isDiagnosticRecording() { return diagnosticRecording; }
+    public void setDiagnosticRecording(boolean v) { this.diagnosticRecording = v; }
+
     public float getVadOnsetThreshold() { return vadOnsetThreshold; }
     public void setVadOnsetThreshold(float v) { this.vadOnsetThreshold = withVad(v, vadMinSpeechMs, vadNoiseGateDbfs).onsetThreshold; }
 
@@ -323,6 +331,7 @@ public class ConfigManager {
         this.audioDuckingEnabled = DEFAULT_AUDIO_DUCKING_ENABLED;
         this.copyToClipboard = DEFAULT_COPY_TO_CLIPBOARD;
         this.nativePreview = DEFAULT_NATIVE_PREVIEW;
+        this.diagnosticRecording = DEFAULT_DIAGNOSTIC_RECORDING;
         com.nitro.swiftkeywhisper.audio.VadTuning d = com.nitro.swiftkeywhisper.audio.VadTuning.defaults();
         this.vadOnsetThreshold = d.onsetThreshold;
         this.vadMinSpeechMs = d.minSpeechMs;

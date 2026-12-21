@@ -24,6 +24,12 @@ public class ConfigDefaultsTest {
     }
 
     @Test
+    public void diagnosticRecordingIsOffByDefault() {
+        assertFalse(ConfigManager.DEFAULT_DIAGNOSTIC_RECORDING);
+        assertFalse(new ConfigManager().isDiagnosticRecording());
+    }
+
+    @Test
     public void whisperStreamingPartialsAreGone() {
         // Live text comes from the native preview; per-second Whisper partial requests were removed.
         for (String name : new String[]{"KEY_STREAMING_ENABLED", "KEY_PARTIAL_INTERVAL_MS",

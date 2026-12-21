@@ -25,6 +25,7 @@ public class ConfigResetTest {
         c.setVadOnsetThreshold(0.9f);
         c.setVadMinSpeechMs(320);
         c.setVadNoiseGateDbfs(-40);
+        c.setDiagnosticRecording(true);
         return c;
     }
 
@@ -48,6 +49,7 @@ public class ConfigResetTest {
         assertEquals(d.onsetThreshold, c.getVadOnsetThreshold(), 1e-6);
         assertEquals(d.minSpeechMs, c.getVadMinSpeechMs());
         assertEquals(d.noiseGateDbfs, c.getVadNoiseGateDbfs());
+        assertFalse(c.isDiagnosticRecording());
     }
 
     @Test

@@ -54,6 +54,8 @@ public class AudioRecorderManager {
 
     private static final int DIAG_WAV_KEEP = 5;
     private volatile DiagnosticWavStore diagStore;
+    /** diagStore when the user enabled diagnostic recordings for this session, else null. */
+    private volatile DiagnosticWavStore activeDiagStore;
 
     // Segment requests run in parallel; this releases their text in the order it was spoken.
     private final SegmentSequencer sequencer = new SegmentSequencer(this::emitSegmentText);
@@ -327,10 +329,11 @@ public class AudioRecorderManager {
         if (context != null) {
             EarconPlayer.getInstance(context);
             if (diagStore == null && context.getCacheDir() != null) {
-                // Last 5 WAVs sent to Whisper, for truncation/duplication forensics (see skill: log forensics).
+                // Last 5 WAVs sent to Whisper, for truncation/duplication forensics (opt-in, see Advanced).
                 diagStore = new DiagnosticWavStore(new File(context.getCacheDir(), "swiftkey_whisper_diag"), DIAG_WAV_KEEP);
             }
         }
+        activeDiagStore = diagnosticStoreFor(diagStore, config != null && config.isDiagnosticRecording());
 
         final int sessionId = sessionEpoch.incrementAndGet();
         utteranceEpoch.incrementAndGet();
@@ -627,8 +630,20 @@ public class AudioRecorderManager {
         return SegmentTrimmer.trim(pcm, SAMPLE_RATE);
     }
 
+    /** Diagnostics off (default): hand out no store and wipe anything recorded earlier. */
+    static DiagnosticWavStore diagnosticStoreFor(DiagnosticWavStore store, boolean enabled) {
+        if (store == null) {
+            return null;
+        }
+        if (!enabled) {
+            store.clear();
+            return null;
+        }
+        return store;
+    }
+
     private void saveDiagnosticWav(int sessionId, int seq, byte[] wavBytes) {
-        final DiagnosticWavStore store = diagStore;
+        final DiagnosticWavStore store = activeDiagStore;
         if (store == null) {
             return;
         }

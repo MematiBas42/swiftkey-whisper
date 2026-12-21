@@ -38,6 +38,20 @@ final class DiagnosticWavStore {
         }
     }
 
+    /** Delete every stored recording (diagnostics turned off). Best effort, never throws. */
+    void clear() {
+        try {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void prune() {
         String[] names = dir.list();
         if (names == null || names.length <= keep) {
