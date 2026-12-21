@@ -69,7 +69,8 @@ Instead of treating voice input as a separate detached keyboard overlay, SwiftKe
 <td width="50%">
 
 ### 🧠 On-Device Silero VAD (Deep Neural Network)
-* **Deep Neural Network Voice Activity Detection:** Powered by Microsoft ONNX Runtime Mobile and Silero VAD DNN. Distinguishes human speech from ambient traffic, cafe chatter, and background noise with >99% accuracy.
+* **Deep Neural Network Voice Activity Detection:** Powered by Microsoft ONNX Runtime Mobile and Silero VAD, which scores every 32 ms frame with the probability that it is human speech.
+* **Tunable (Advanced):** Human voice probability, minimum speech length and a loudness noise gate. Word beginnings are always kept: audio from at least 300 ms before the detected start is prepended.
 * **Pre-Warmed 0ms Singleton:** Model is pre-warmed in memory upon IME launch, eliminating cold-start delay for instant mic response.
 
 </td>
@@ -149,7 +150,7 @@ flowchart TD
 ### Installation
 
 1. **Download the APK:**
-   * Grab the latest pre-built signed APK from the [Releases](https://github.com/MematiBas42/swiftkey-whisper/releases/latest) page (`SwiftKeyWhisper-vX.X.X.apk`).
+   * Grab the latest signed APK from the [Releases](https://github.com/MematiBas42/swiftkey-whisper/releases/latest) page: `SwiftKeyWhisper-vX.Y.Z-arm64-v8a.apk` for almost every modern phone (`armeabi-v7a` for old 32-bit devices, `x86_64` for emulators).
 2. **Enable in LSPosed:**
    * Open the LSPosed Manager.
    * Locate **SwiftKeyWhisper** under the Modules tab.
@@ -158,7 +159,7 @@ flowchart TD
    * Open the **SwiftKeyWhisper** companion app from your launcher.
    * Enter your **Groq API Key**.
    * Customize language, silence timeout, and audio cues to your preference.
-   * Tap **Save Settings**.
+   * Tap **Save Configuration**.
 4. **Enjoy Seamless Dictation:**
    * Open any app, bring up SwiftKey, and tap the microphone icon.
 
@@ -166,13 +167,13 @@ flowchart TD
 
 ## ⚙️ Configuration
 
-SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON configuration file:
+All options are set in the companion app and stored as module preferences (keys below):
 
 | Option | Key | Default | Description |
 | :--- | :--- | :---: | :--- |
 | **API Key** | `api_key` | *None* | Your Groq Cloud API Key (`gsk_...`). |
 | **Model** | `model` | `whisper-large-v3` | Groq Whisper model endpoint. |
-| **Language** | `language` | `en` | Fallback language code (`en`, `tr`, etc.). Supports auto-detection. |
+| **Language** | `language` | system language | Fallback language code (`en`, `tr`, etc.). Supports auto-detection. |
 | **Auto Language** | `auto_language` | `true` | Matches keyboard's active input language dynamically. |
 | **Prompt / Context** | `prompt` | `""` | Initial prompt for Whisper context and vocabulary steering. |
 | **Silence Timeout** | `silence_timeout_ms` | `1000 ms` | Duration of silence before finalizing sentence segment via Silero VAD. |
@@ -182,7 +183,17 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 | **Sound Effects** | `sound_effects_enabled` | `true` | Plays low-latency start/stop dictation earcons. |
 | **Earcon Volume** | `earcon_volume` | `50%` | Relative volume slider (0-100%) for acoustic cues, respecting ringer mode. |
 
-> **Cross-Process Storage:** Settings are securely stored in module preferences and synchronized in real-time across process boundaries with microsecond latency using modern LibXposed `RemotePreferences`. All preferences and credentials are automatically purged by Android when the app is uninstalled.
+**Advanced // Speech Detection** (collapsed section; defaults match the tuned built-in detector):
+
+| Option | Key | Default | Description |
+| :--- | :--- | :---: | :--- |
+| **Human Voice Probability** | `vad_onset_threshold` | `0.70` | Silero's per-frame speech probability needed to start a sentence (0.50–0.95). Raise it if fans, traffic or clicks start dictation; the end-of-speech threshold follows it. |
+| **Minimum Speech** | `vad_min_speech_ms` | `160 ms` | Speech must last this long to count (96–480 ms). Raise it to ignore taps, clicks and breaths. |
+| **Noise Gate** | `vad_noise_gate_dbfs` | `Off` | Sound quieter than this (−70…−30 dBFS) cannot start speech. Use it for TV or people talking further away: they are human voice too, but quieter than you. The mic test shows your room and voice levels to pick a value between them. Applies to the start only, so soft word endings are kept. |
+| **Diagnostic Recordings** | `diagnostic_recording` | `false` | Keeps the last 5 audio segments sent to Whisper in SwiftKey's private cache for troubleshooting. Turning it off deletes them. |
+| **Reset All Settings** | — | — | Restores every default. Keeps the API key, and a custom endpoint together with its model. |
+
+> **Cross-Process Storage:** Settings are stored in the module's preferences and shared with SwiftKey through LibXposed `RemotePreferences`; changes apply from the next dictation. Android removes them when the app is uninstalled.
 
 ---
 
@@ -191,7 +202,7 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 * **Zero Hardcoded Secrets & Clean Uninstallation:** No API keys or private tokens are embedded in the APK binary. Keys are stored strictly within Android module `SharedPreferences` (`swiftkey_whisper_prefs.xml`), which Android automatically purges when the companion app is uninstalled.
 * **Live Preview audio:** With `native_preview` on, the audio is also streamed to the device speech service (on Google-equipped phones this is Google's online recognizer). Turn it off to send audio only to your Whisper endpoint.
 * **Hallucination filter:** `whisper-*` models are queried with `verbose_json`; per-segment `no_speech_prob`/`compression_ratio` plus a phrase list drop text Whisper invents on silence (e.g. "Altyazı M.K.", "Thanks for watching") without removing real speech.
-* **Direct Cloud Ingestion:** Audio recordings are processed in-memory as PCM byte buffers, converted directly to WAV, and sent to Groq Cloud over TLS 1.3 encryption. No unencrypted audio files are saved to permanent disk storage.
+* **In-Memory Audio:** Audio is kept in memory as PCM, converted to WAV and sent to your endpoint over HTTPS. Nothing is written to disk unless you turn on **Diagnostic Recordings** (last 5 segments, SwiftKey's private cache, deleted when turned off).
 
 ---
 
