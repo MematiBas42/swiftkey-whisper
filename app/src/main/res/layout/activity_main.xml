@@ -395,7 +395,7 @@
                             android:id="@+id/tvVadOnsetLabel"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Speech Threshold: 0.70 (Balanced / Recommended)"
+                            android:text="Human Voice Probability: 0.70 (Balanced / Recommended)"
                             android:textColor="@color/cyber_text_primary"
                             android:textSize="13sp" />
 
@@ -414,7 +414,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Higher = only clear, close speech starts a sentence."
+                            android:text="Silero model's per-frame probability that the sound is human speech. A sentence starts above this value. Higher = fan, traffic and clicks are ignored; other people and TV are also human voice, use the Noise Gate for them."
                             android:textColor="@color/cyber_text_secondary"
                             android:textSize="11sp"
                             android:layout_marginBottom="10dp" />
@@ -471,6 +471,24 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="Sound quieter than this cannot start speech. Use the mic test below: it shows your voice and room levels in dBFS; set the gate between them."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="14dp" />
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/swDiagnosticRecording"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Diagnostic Recordings"
+                            android:textColor="@color/cyber_text_primary"
+                            android:checked="false"
+                            app:thumbTint="@color/neon_cyan"
+                            app:trackTint="@color/neon_cyan_glow" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Keeps the last 5 audio segments sent to Whisper in SwiftKey's private cache, for troubleshooting wrong or cut transcriptions. Off deletes them. Recommended: off."
                             android:textColor="@color/cyber_text_secondary"
                             android:textSize="11sp"
                             android:layout_marginBottom="14dp" />

@@ -34,6 +34,7 @@ import com.google.android.material.slider.Slider;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 import com.nitro.swiftkeywhisper.R;
+import com.nitro.swiftkeywhisper.audio.LevelMeter;
 import com.nitro.swiftkeywhisper.audio.VadTuning;
 import com.nitro.swiftkeywhisper.audio.WavWriter;
 import com.nitro.swiftkeywhisper.config.ConfigManager;
@@ -80,6 +81,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvVadGateLabel;
     private Slider sliderVadGate;
     private MaterialButton btnResetDefaults;
+    private SwitchMaterial swDiagnosticRecording;
     private SwitchMaterial swCopyToClipboard;
     private SwitchMaterial swAutoLanguage;
     private TextInputEditText etLanguage;
@@ -109,8 +111,7 @@ public class MainActivity extends AppCompatActivity {
     // Test recording state
     private volatile boolean isTestRecording = false;
     private AudioRecord testAudioRecord = null;
-    private volatile float testPeakDbfs = -90f;
-    private volatile float testFloorDbfs = 0f;
+    private volatile LevelMeter testLevels = new LevelMeter(16000);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -163,6 +164,7 @@ public class MainActivity extends AppCompatActivity {
         tvVadGateLabel = findViewById(R.id.tvVadGateLabel);
         sliderVadGate = findViewById(R.id.sliderVadGate);
         btnResetDefaults = findViewById(R.id.btnResetDefaults);
+        swDiagnosticRecording = findViewById(R.id.swDiagnosticRecording);
 
         etPrompt = findViewById(R.id.etPrompt);
 
@@ -355,6 +357,7 @@ public class MainActivity extends AppCompatActivity {
         sliderVadMinSpeech.setValue(snap(vad.minSpeechMs, VadTuning.MIN_SPEECH_MS_FLOOR, VadTuning.MIN_SPEECH_MS_CEIL, 32));
         sliderVadGate.setValue(snap(vad.noiseGateDbfs, VadTuning.GATE_OFF_DBFS, VadTuning.GATE_MAX_DBFS, 5));
         updateVadLabels();
+        swDiagnosticRecording.setChecked(config.isDiagnosticRecording());
     }
 
     /** Slider values must sit exactly on a step or Material Slider throws. */
@@ -365,7 +368,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateVadLabels() {
         float onset = sliderVadOnset.getValue() / 100f;
-        tvVadOnsetLabel.setText(String.format(java.util.Locale.US, "Speech Threshold: %.2f %s",
+        tvVadOnsetLabel.setText(String.format(java.util.Locale.US, "Human Voice Probability: %.2f %s",
                 onset, VadTuning.onsetProfile(onset)));
         int minSpeech = (int) sliderVadMinSpeech.getValue();
         tvVadMinSpeechLabel.setText("Minimum Speech: " + minSpeech + " ms"
@@ -411,6 +414,7 @@ public class MainActivity extends AppCompatActivity {
         config.setVadOnsetThreshold(sliderVadOnset.getValue() / 100f);
         config.setVadMinSpeechMs((int) sliderVadMinSpeech.getValue());
         config.setVadNoiseGateDbfs((int) sliderVadGate.getValue());
+        config.setDiagnosticRecording(swDiagnosticRecording.isChecked());
 
         config.save(this);
         Toast.makeText(this, "All settings saved and applied!", Toast.LENGTH_SHORT).show();
@@ -448,8 +452,7 @@ public class MainActivity extends AppCompatActivity {
         tvTestStatus.setText("Listening... (Speak now, tap again to finish)");
         tvLatencyBadge.setVisibility(View.GONE);
         tvTestResult.setText("> Listening to audio stream...");
-        testPeakDbfs = -90f;
-        testFloorDbfs = 0f;
+        testLevels = new LevelMeter(16000);
         pbAudioVisualizer.setProgress(0);
 
         new Thread(() -> {
@@ -490,11 +493,9 @@ public class MainActivity extends AppCompatActivity {
                         double rms = Math.sqrt((double) sum / (read / 2.0));
                         int progress = (int) Math.min(100, (rms / 32768.0) * 400);
                         // dBFS readout to pick the Advanced noise gate (same measure the detector uses)
-                        float db = VadTuning.frameDbfs(buf, 0, read);
-                        if (db > testPeakDbfs) testPeakDbfs = db;
-                        if (db < testFloorDbfs) testFloorDbfs = db;
+                        testLevels.add(buf, read);
                         final String level = String.format(java.util.Locale.US,
-                                "Listening... now %.0f dBFS | quietest %.0f | loudest %.0f", db, testFloorDbfs, testPeakDbfs);
+                                "Listening... now %.0f dBFS (%s)", testLevels.lastDbfs(), testLevels.summary());
                         mainHandler.post(() -> {
                             pbAudioVisualizer.setProgress(progress);
                             if (isTestRecording) tvTestStatus.setText(level);
@@ -514,8 +515,7 @@ public class MainActivity extends AppCompatActivity {
                     btnMicTest.setBackgroundResource(R.drawable.bg_mic_idle);
                     btnMicTest.setImageResource(R.drawable.ic_mic);
                     pbAudioVisualizer.setProgress(0);
-                    tvTestStatus.setText(String.format(java.util.Locale.US,
-                            "Transcribing... (room %.0f dBFS, voice %.0f dBFS)", testFloorDbfs, testPeakDbfs));
+                    tvTestStatus.setText("Transcribing... (" + testLevels.summary() + ")");
                 });
 
                 byte[] pcmData = pcmStream.toByteArray();
@@ -535,8 +535,7 @@ public class MainActivity extends AppCompatActivity {
                     public void onSuccess(String text) {
                         long latency = System.currentTimeMillis() - reqStart;
                         mainHandler.post(() -> {
-                            tvTestStatus.setText(String.format(java.util.Locale.US,
-                                    "Completed (room %.0f dBFS, voice %.0f dBFS)", testFloorDbfs, testPeakDbfs));
+                            tvTestStatus.setText("Completed (" + testLevels.summary() + ")");
                             tvLatencyBadge.setText("⚡ " + latency + " ms");
                             tvLatencyBadge.setVisibility(View.VISIBLE);
                             tvTestResult.setText("> " + (text.isEmpty() ? "(Empty output)" : text));
