@@ -360,6 +360,139 @@
                             android:text="en"
                             android:textColor="@color/cyber_text_primary" />
                     </com.google.android.material.textfield.TextInputLayout>
+
+                    <!-- ADVANCED (collapsed by default) -->
+                    <TextView
+                        android:id="@+id/tvAdvancedToggle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:text="▸ ADVANCED // SPEECH DETECTION"
+                        android:textColor="@color/neon_cyan"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:letterSpacing="0.05" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutAdvanced"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="If noise, TV or distant voices are taken as speech, raise these step by step. Word beginnings stay protected: audio before the detected start is always kept."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="10dp" />
+
+                        <TextView
+                            android:id="@+id/tvVadOnsetLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Speech Threshold: 0.70 (Balanced / Recommended)"
+                            android:textColor="@color/cyber_text_primary"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderVadOnset"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:valueFrom="50"
+                            android:valueTo="95"
+                            android:stepSize="5"
+                            android:value="70"
+                            app:thumbColor="@color/neon_cyan"
+                            app:trackColorActive="@color/neon_cyan"
+                            app:trackColorInactive="@color/cyber_surface_border" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Higher = only clear, close speech starts a sentence."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="10dp" />
+
+                        <TextView
+                            android:id="@+id/tvVadMinSpeechLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Minimum Speech: 160 ms"
+                            android:textColor="@color/cyber_text_primary"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderVadMinSpeech"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:valueFrom="96"
+                            android:valueTo="480"
+                            android:stepSize="32"
+                            android:value="160"
+                            app:thumbColor="@color/neon_cyan"
+                            app:trackColorActive="@color/neon_cyan"
+                            app:trackColorInactive="@color/cyber_surface_border" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Higher = short clicks, taps and breaths are ignored."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="10dp" />
+
+                        <TextView
+                            android:id="@+id/tvVadGateLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Noise Gate: Off"
+                            android:textColor="@color/cyber_text_primary"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderVadGate"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:valueFrom="-75"
+                            android:valueTo="-30"
+                            android:stepSize="5"
+                            android:value="-75"
+                            app:thumbColor="@color/neon_cyan"
+                            app:trackColorActive="@color/neon_cyan"
+                            app:trackColorInactive="@color/cyber_surface_border" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Sound quieter than this cannot start speech. Use the mic test below: it shows your voice and room levels in dBFS; set the gate between them."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="14dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnResetDefaults"
+                            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="RESET ALL SETTINGS TO DEFAULTS"
+                            android:textColor="@color/cyber_amber"
+                            app:strokeColor="@color/cyber_amber"
+                            app:cornerRadius="10dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Keeps your API key and a custom endpoint (with its model)."
+                            android:textColor="@color/cyber_text_secondary"
+                            android:textSize="11sp"
+                            android:layout_marginBottom="0dp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

@@ -376,7 +376,8 @@ public class AudioRecorderManager {
 
             // Initialize VAD with configured silence threshold (e.g. 750ms)
             int silenceTimeout = config != null ? config.getSilenceTimeoutMs() : ConfigManager.DEFAULT_SILENCE_TIMEOUT_MS;
-            vad = new VoiceActivityDetector(appContext, silenceTimeout, new VoiceActivityDetector.VadListener() {
+            VadTuning vadTuning = config != null ? config.vadTuning() : VadTuning.defaults();
+            vad = new VoiceActivityDetector(appContext, silenceTimeout, vadTuning, new VoiceActivityDetector.VadListener() {
                 @Override
                 public void onSpeechStart() {
                     handleSpeechOnset(sessionId);

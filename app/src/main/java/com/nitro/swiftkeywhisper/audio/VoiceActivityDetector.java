@@ -41,9 +41,9 @@ public class VoiceActivityDetector {
     private static final int FRAME_BYTES = FRAME_SAMPLES * BYTES_PER_SAMPLE; // 1024 bytes
 
     // Pre-roll buffer (500ms to preserve leading consonants & breath before speech onset)
-    private static final int PRE_ROLL_MS = 500;
-    private static final int PRE_ROLL_BYTES = (SAMPLE_RATE * PRE_ROLL_MS / 1000) * BYTES_PER_SAMPLE;
-    private final byte[] preRollRingBuffer = new byte[PRE_ROLL_BYTES];
+    // Sized from VadTuning.preRollMs(): always reaches 300 ms before the first voiced frame.
+    private final int PRE_ROLL_BYTES;
+    private final byte[] preRollRingBuffer;
     private int preRollWriteIndex = 0;
     private boolean preRollFull = false;
 
@@ -65,10 +65,12 @@ public class VoiceActivityDetector {
     private int frameBufferOffset = 0;
 
     // Timing & Debounce parameters (calculated from milliseconds)
-    private static final int SPEECH_DEBOUNCE_MS = 160; // 160ms ~ 5 frames
-    private static final float SPEECH_ONSET_THRESHOLD = 0.70f; // Silero high-confidence speech threshold
-    private static final float MIN_SPEECH_EXIT_THRESHOLD = 0.58f; // Initial silence/micro-dip threshold
-    private static final float MAX_SPEECH_EXIT_THRESHOLD = 0.68f; // Upper silence threshold after sustained speech
+    // User-tunable (Advanced settings); defaults: onset 0.70, exit 0.58 -> 0.68, 160 ms, gate off.
+    private final VadTuning tuning;
+    private final int SPEECH_DEBOUNCE_MS;
+    private final float SPEECH_ONSET_THRESHOLD;
+    private final float MIN_SPEECH_EXIT_THRESHOLD;
+    private final float MAX_SPEECH_EXIT_THRESHOLD;
     private static final int CONSECUTIVE_SPEECH_FOR_RESET = 2; // Need >= 2 frames (~64ms) of speech to wipe silence counter
 
     // 1-frame micro-pause parameters
@@ -87,6 +89,17 @@ public class VoiceActivityDetector {
     private boolean isSpeaking = false;
 
     public VoiceActivityDetector(Context context, int silenceTimeoutMs, VadListener listener) {
+        this(context, silenceTimeoutMs, VadTuning.defaults(), listener);
+    }
+
+    public VoiceActivityDetector(Context context, int silenceTimeoutMs, VadTuning tuning, VadListener listener) {
+        this.tuning = tuning != null ? tuning : VadTuning.defaults();
+        this.SPEECH_DEBOUNCE_MS = this.tuning.minSpeechMs;
+        this.SPEECH_ONSET_THRESHOLD = this.tuning.onsetThreshold;
+        this.MIN_SPEECH_EXIT_THRESHOLD = this.tuning.minExitThreshold();
+        this.MAX_SPEECH_EXIT_THRESHOLD = this.tuning.maxExitThreshold();
+        this.PRE_ROLL_BYTES = (SAMPLE_RATE * this.tuning.preRollMs() / 1000) * BYTES_PER_SAMPLE;
+        this.preRollRingBuffer = new byte[PRE_ROLL_BYTES];
         this.hostContext = context;
         this.silenceTimeoutMs = Math.max(300, silenceTimeoutMs);
         this.listener = listener;
@@ -201,7 +214,7 @@ public class VoiceActivityDetector {
         resetStates();
 
         if (isInitialized) {
-            Log.i(TAG, "Silero VAD session active (0ms start, silence: " + silenceTimeoutMs + "ms, speech: " + SPEECH_DEBOUNCE_MS + "ms)");
+            Log.i(TAG, "Silero VAD session active (0ms start, silence: " + silenceTimeoutMs + "ms, speech: " + SPEECH_DEBOUNCE_MS + "ms, " + tuning + ")");
         }
     }
 
@@ -317,8 +330,16 @@ public class VoiceActivityDetector {
                 }
             }
 
-            // 4. Continuous speech dual-threshold hysteresis decision
-            boolean speechDetected = evaluateContinuousSpeech(confidence);
+            // 4. Noise gate (onset only): quiet frames cannot start speech. Once speaking, the model
+            // alone decides, so soft word endings are not cut. Inference above always runs (LSTM state).
+            float decisionProb = confidence;
+            if (!isSpeaking && tuning.gateEnabled()
+                    && !tuning.passesGate(VadTuning.frameDbfs(frame, 0, FRAME_BYTES))) {
+                decisionProb = 0f;
+            }
+
+            // 5. Continuous speech dual-threshold hysteresis decision
+            boolean speechDetected = evaluateContinuousSpeech(decisionProb);
 
             if (speechDetected && !isSpeaking) {
                 isSpeaking = true;

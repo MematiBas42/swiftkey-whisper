@@ -34,6 +34,7 @@ import com.google.android.material.slider.Slider;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 import com.nitro.swiftkeywhisper.R;
+import com.nitro.swiftkeywhisper.audio.VadTuning;
 import com.nitro.swiftkeywhisper.audio.WavWriter;
 import com.nitro.swiftkeywhisper.config.ConfigManager;
 import com.nitro.swiftkeywhisper.config.SettingProfiles;
@@ -70,6 +71,15 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvEarconVolumeLabel;
     private Slider sliderEarconVolume;
     private SwitchMaterial swNativePreview;
+    private TextView tvAdvancedToggle;
+    private View layoutAdvanced;
+    private TextView tvVadOnsetLabel;
+    private Slider sliderVadOnset;
+    private TextView tvVadMinSpeechLabel;
+    private Slider sliderVadMinSpeech;
+    private TextView tvVadGateLabel;
+    private Slider sliderVadGate;
+    private MaterialButton btnResetDefaults;
     private SwitchMaterial swCopyToClipboard;
     private SwitchMaterial swAutoLanguage;
     private TextInputEditText etLanguage;
@@ -99,6 +109,8 @@ public class MainActivity extends AppCompatActivity {
     // Test recording state
     private volatile boolean isTestRecording = false;
     private AudioRecord testAudioRecord = null;
+    private volatile float testPeakDbfs = -90f;
+    private volatile float testFloorDbfs = 0f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -141,6 +153,16 @@ public class MainActivity extends AppCompatActivity {
         swCopyToClipboard = findViewById(R.id.swCopyToClipboard);
         swAutoLanguage = findViewById(R.id.swAutoLanguage);
         etLanguage = findViewById(R.id.etLanguage);
+
+        tvAdvancedToggle = findViewById(R.id.tvAdvancedToggle);
+        layoutAdvanced = findViewById(R.id.layoutAdvanced);
+        tvVadOnsetLabel = findViewById(R.id.tvVadOnsetLabel);
+        sliderVadOnset = findViewById(R.id.sliderVadOnset);
+        tvVadMinSpeechLabel = findViewById(R.id.tvVadMinSpeechLabel);
+        sliderVadMinSpeech = findViewById(R.id.sliderVadMinSpeech);
+        tvVadGateLabel = findViewById(R.id.tvVadGateLabel);
+        sliderVadGate = findViewById(R.id.sliderVadGate);
+        btnResetDefaults = findViewById(R.id.btnResetDefaults);
 
         etPrompt = findViewById(R.id.etPrompt);
 
@@ -212,6 +234,17 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
+
+        // Advanced: speech detection tuning + reset
+        tvAdvancedToggle.setOnClickListener(v -> {
+            boolean show = layoutAdvanced.getVisibility() != View.VISIBLE;
+            layoutAdvanced.setVisibility(show ? View.VISIBLE : View.GONE);
+            tvAdvancedToggle.setText((show ? "▾" : "▸") + " ADVANCED // SPEECH DETECTION");
+        });
+        sliderVadOnset.addOnChangeListener((slider, value, fromUser) -> updateVadLabels());
+        sliderVadMinSpeech.addOnChangeListener((slider, value, fromUser) -> updateVadLabels());
+        sliderVadGate.addOnChangeListener((slider, value, fromUser) -> updateVadLabels());
+        btnResetDefaults.setOnClickListener(v -> confirmResetDefaults());
 
         // Interactive Mic Test Button
         btnMicTest.setOnClickListener(v -> toggleTestRecording());
@@ -288,7 +321,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void loadUiFromConfig() {
         config.load(this);
+        applyConfigToUi();
+    }
 
+    private void applyConfigToUi() {
         etApiKey.setText(config.getApiKey());
         autoCompleteModel.setText(config.getModel(), false);
         etEndpoint.setText(config.getEndpoint());
@@ -313,6 +349,50 @@ public class MainActivity extends AppCompatActivity {
         sliderEarconVolume.setEnabled(config.isSoundEffectsEnabled());
         tvEarconVolumeLabel.setText("Sound Volume: " + earconVol + "%");
         tvEarconVolumeLabel.setAlpha(config.isSoundEffectsEnabled() ? 1.0f : 0.5f);
+
+        VadTuning vad = config.vadTuning();
+        sliderVadOnset.setValue(snap(Math.round(vad.onsetThreshold * 100f), 50, 95, 5));
+        sliderVadMinSpeech.setValue(snap(vad.minSpeechMs, VadTuning.MIN_SPEECH_MS_FLOOR, VadTuning.MIN_SPEECH_MS_CEIL, 32));
+        sliderVadGate.setValue(snap(vad.noiseGateDbfs, VadTuning.GATE_OFF_DBFS, VadTuning.GATE_MAX_DBFS, 5));
+        updateVadLabels();
+    }
+
+    /** Slider values must sit exactly on a step or Material Slider throws. */
+    private static float snap(int value, int from, int to, int step) {
+        int clamped = Math.max(from, Math.min(to, value));
+        return from + Math.round((clamped - from) / (float) step) * step;
+    }
+
+    private void updateVadLabels() {
+        float onset = sliderVadOnset.getValue() / 100f;
+        tvVadOnsetLabel.setText(String.format(java.util.Locale.US, "Speech Threshold: %.2f %s",
+                onset, VadTuning.onsetProfile(onset)));
+        int minSpeech = (int) sliderVadMinSpeech.getValue();
+        tvVadMinSpeechLabel.setText("Minimum Speech: " + minSpeech + " ms"
+                + (minSpeech == VadTuning.DEFAULT_MIN_SPEECH_MS ? " (Recommended)" : ""));
+        int gate = (int) sliderVadGate.getValue();
+        tvVadGateLabel.setText(gate <= VadTuning.GATE_OFF_DBFS
+                ? "Noise Gate: Off (Recommended)" : "Noise Gate: " + gate + " dBFS");
+    }
+
+    private void confirmResetDefaults() {
+        String kept = config.hasCustomEndpoint()
+                ? "Your API key and custom endpoint (with its model) are kept."
+                : "Your API key is kept.";
+        new AlertDialog.Builder(this)
+                .setTitle("Reset all settings?")
+                .setMessage("Every setting returns to its default. " + kept)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset", (d, w) -> {
+                    config.setApiKey(etApiKey.getText() != null ? etApiKey.getText().toString().trim() : config.getApiKey());
+                    config.setEndpoint(etEndpoint.getText() != null ? etEndpoint.getText().toString().trim() : config.getEndpoint());
+                    config.setModel(autoCompleteModel.getText() != null ? autoCompleteModel.getText().toString().trim() : config.getModel());
+                    config.resetToDefaults();
+                    config.save(this);
+                    applyConfigToUi();
+                    Toast.makeText(this, "Settings reset to defaults", Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private void saveConfig() {
@@ -328,6 +408,9 @@ public class MainActivity extends AppCompatActivity {
         config.setAutoLanguage(swAutoLanguage.isChecked());
         config.setSoundEffectsEnabled(swSoundEffects.isChecked());
         config.setEarconVolume((int) sliderEarconVolume.getValue());
+        config.setVadOnsetThreshold(sliderVadOnset.getValue() / 100f);
+        config.setVadMinSpeechMs((int) sliderVadMinSpeech.getValue());
+        config.setVadNoiseGateDbfs((int) sliderVadGate.getValue());
 
         config.save(this);
         Toast.makeText(this, "All settings saved and applied!", Toast.LENGTH_SHORT).show();
@@ -365,6 +448,8 @@ public class MainActivity extends AppCompatActivity {
         tvTestStatus.setText("Listening... (Speak now, tap again to finish)");
         tvLatencyBadge.setVisibility(View.GONE);
         tvTestResult.setText("> Listening to audio stream...");
+        testPeakDbfs = -90f;
+        testFloorDbfs = 0f;
         pbAudioVisualizer.setProgress(0);
 
         new Thread(() -> {
@@ -404,7 +489,16 @@ public class MainActivity extends AppCompatActivity {
                         }
                         double rms = Math.sqrt((double) sum / (read / 2.0));
                         int progress = (int) Math.min(100, (rms / 32768.0) * 400);
-                        mainHandler.post(() -> pbAudioVisualizer.setProgress(progress));
+                        // dBFS readout to pick the Advanced noise gate (same measure the detector uses)
+                        float db = VadTuning.frameDbfs(buf, 0, read);
+                        if (db > testPeakDbfs) testPeakDbfs = db;
+                        if (db < testFloorDbfs) testFloorDbfs = db;
+                        final String level = String.format(java.util.Locale.US,
+                                "Listening... now %.0f dBFS | quietest %.0f | loudest %.0f", db, testFloorDbfs, testPeakDbfs);
+                        mainHandler.post(() -> {
+                            pbAudioVisualizer.setProgress(progress);
+                            if (isTestRecording) tvTestStatus.setText(level);
+                        });
                     }
                 }
 
@@ -420,7 +514,8 @@ public class MainActivity extends AppCompatActivity {
                     btnMicTest.setBackgroundResource(R.drawable.bg_mic_idle);
                     btnMicTest.setImageResource(R.drawable.ic_mic);
                     pbAudioVisualizer.setProgress(0);
-                    tvTestStatus.setText("Status: Transcribing via Groq LPU...");
+                    tvTestStatus.setText(String.format(java.util.Locale.US,
+                            "Transcribing... (room %.0f dBFS, voice %.0f dBFS)", testFloorDbfs, testPeakDbfs));
                 });
 
                 byte[] pcmData = pcmStream.toByteArray();
@@ -440,7 +535,8 @@ public class MainActivity extends AppCompatActivity {
                     public void onSuccess(String text) {
                         long latency = System.currentTimeMillis() - reqStart;
                         mainHandler.post(() -> {
-                            tvTestStatus.setText("Status: Completed");
+                            tvTestStatus.setText(String.format(java.util.Locale.US,
+                                    "Completed (room %.0f dBFS, voice %.0f dBFS)", testFloorDbfs, testPeakDbfs));
                             tvLatencyBadge.setText("⚡ " + latency + " ms");
                             tvLatencyBadge.setVisibility(View.VISIBLE);
                             tvTestResult.setText("> " + (text.isEmpty() ? "(Empty output)" : text));
