@@ -79,6 +79,7 @@ Instead of treating voice input as a separate detached keyboard overlay, SwiftKe
 
 ### 🎨 Synchronized Lottie State Machine
 * **Frame-Accurate Mic Visuals:** Synchronizes SwiftKey's `LottieVoiceMicrophoneView` states (`VOICE_OFF`, `VOICE_QUIET`, `VOICE_TALK`) with real-time speech activity and cancellation events.
+* **Tap to Finish:** Tapping the mic while recording ends the session like the silence auto-stop, so pending speech is still written. Delete, back or closing the keyboard still cancel.
 
 </td>
 <td width="50%">
@@ -179,6 +180,8 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 | **Auto Stop Timeout** | `auto_stop_timeout_ms` | `3000 ms` | Duration of silence before automatically ending session to static mic (0 to disable / continuous). |
 | **Live Streaming** | `streaming_enabled` | `false` | Experimental, not efficient: real-time partial word streaming sends a request about every second and can hit API rate limits. Recommended: off. |
 | **Partial Interval** | `partial_interval_ms`| `1000 ms` | Frequency of intermediate streaming requests. |
+| **Live Preview** | `native_preview` | `true` | Android 13+: our mic audio is piped to the phone's speech service (`EXTRA_AUDIO_SOURCE`) for live words at no API cost; Whisper replaces each sentence with its final text and the native text is the fallback when Whisper returns nothing. Replaces Live Streaming while on. |
+| **Copy to Clipboard** | `copy_to_clipboard` | `true` | Each finished dictation becomes one clipboard entry (visible in SwiftKey clipboard history). Never for cancelled sessions or password/incognito fields. |
 | **Sound Effects** | `sound_effects_enabled` | `true` | Plays low-latency start/stop dictation earcons. |
 | **Earcon Volume** | `earcon_volume` | `50%` | Relative volume slider (0-100%) for acoustic cues, respecting ringer mode. |
 
@@ -189,6 +192,8 @@ SwiftKeyWhisper provides a Material 3 companion interface and a direct JSON conf
 ## 🔒 Security & Privacy
 
 * **Zero Hardcoded Secrets & Clean Uninstallation:** No API keys or private tokens are embedded in the APK binary. Keys are stored strictly within Android module `SharedPreferences` (`swiftkey_whisper_prefs.xml`), which Android automatically purges when the companion app is uninstalled.
+* **Live Preview audio:** With `native_preview` on, the audio is also streamed to the device speech service (on Google-equipped phones this is Google's online recognizer). Turn it off to send audio only to your Whisper endpoint.
+* **Hallucination filter:** `whisper-*` models are queried with `verbose_json`; per-segment `no_speech_prob`/`compression_ratio` plus a phrase list drop text Whisper invents on silence (e.g. "Altyazı M.K.", "Thanks for watching") without removing real speech.
 * **Direct Cloud Ingestion:** Audio recordings are processed in-memory as PCM byte buffers, converted directly to WAV, and sent to Groq Cloud over TLS 1.3 encryption. No unencrypted audio files are saved to permanent disk storage.
 
 ---
