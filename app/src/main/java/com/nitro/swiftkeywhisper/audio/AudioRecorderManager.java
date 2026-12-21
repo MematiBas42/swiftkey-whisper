@@ -275,6 +275,7 @@ public class AudioRecorderManager {
             return;
         }
         lastShownPreview = text;
+        Log.d(TAG, "Native preview partial shown (" + text.length() + " chars) [session " + sessionId + "]");
         RecognitionListener listener = currentListener;
         if (listener != null) {
             listener.onPartialResults(createResultsBundle(text, false));

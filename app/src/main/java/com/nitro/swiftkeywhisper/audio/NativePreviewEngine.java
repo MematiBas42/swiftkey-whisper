@@ -58,6 +58,7 @@ public final class NativePreviewEngine {
     private ParcelFileDescriptor writeEnd; // guarded by writeLock
     private volatile boolean released;
     private int droppedChunks;
+    private int partialCount;
 
     private NativePreviewEngine(Callback callback) {
         this.callback = callback;
@@ -269,6 +270,9 @@ public final class NativePreviewEngine {
 
         @Override
         public void onPartialResults(Bundle partialResults) {
+            if (partialCount++ == 0) {
+                Log.i(TAG, "First native partial received");
+            }
             aligner.onNativePartial(firstResult(partialResults));
             notifyChanged();
         }
