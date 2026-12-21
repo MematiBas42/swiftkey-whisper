@@ -10,6 +10,11 @@ on:
         description: 'Release Tag (e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+      publish_release:
+        description: 'Create a GitHub Release (off = signed APK artifact only, for device testing)'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -80,6 +85,7 @@ jobs:
           path: release_assets/*.apk
 
       - name: Create GitHub Release
+        if: github.event_name == 'push' || github.event.inputs.publish_release != 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.prepare_asset.outputs.tag }}
